@@ -50,7 +50,7 @@ export const makeDaemon = (options: DaemonOptions) =>
 		>();
 		const config = yield* resolveConfig(options);
 		const state = yield* makeServeState;
-		return {
+		const daemon: Daemon = {
 			connect: (connectOptions) =>
 				connect(config, connectOptions).pipe(Effect.provideContext(services)),
 			serve: (serveOptions) =>
@@ -61,5 +61,6 @@ export const makeDaemon = (options: DaemonOptions) =>
 			status: status(config).pipe(Effect.provideContext(services)),
 			setMode: (mode) =>
 				setMode(config, state, mode).pipe(Effect.provideContext(services)),
-		} satisfies Daemon;
+		};
+		return daemon;
 	});

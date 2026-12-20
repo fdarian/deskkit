@@ -1,0 +1,366 @@
+import { fileURLToPath } from 'node:url';
+import * as BunServices from '@effect/platform-bun/BunServices';
+import { describe, expect, it } from '@effect/vitest';
+import {
+	type Duration,
+	Effect,
+	FileSystem,
+	Option,
+	type Path,
+	type Scope,
+} from 'effect';
+import { type DaemonOptions, resolveConfig } from '../src/daemon/config.ts';
+import * as DaemonMode from '../src/daemon/DaemonMode.ts';
+import { makeDaemon } from '../src/daemon/instance.ts';
+import {
+	type Launchctl,
+	type LaunchdJob,
+	writePlist,
+} from '../src/daemon/launchd.ts';
+import { shutdownAndWait } from '../src/daemon/lifecycle.ts';
+import { homeDir } from '../src/daemon/paths.ts';
+import { makeFakeLaunchctl } from './support/fake-launchctl.ts';
+
+const fixture = fileURLToPath(
+	new URL('./fixtures/daemon-mode/daemon.ts', import.meta.url),
+);
+const timeout = 30_000;
+
+interface Build {
+	readonly buildId: string;
+	readonly buildTime: number;
+}
+
+const buildA: Build = { buildId: 'build-a', buildTime: 1_000 };
+const buildB: Build = { buildId: 'build-b', buildTime: 2_000 };
+
+interface ClientOptions {
+	readonly build: Build;
+	/** The build the daemon this client spawns will report, when it isn't the client's own. */
+	readonly spawnedBuildId?: string;
+	readonly command?: ReadonlyArray<string>;
+	readonly startTimeout?: Duration.Input;
+}
+
+/**
+ * One temp dir shared by every client a test makes, so they all talk to the
+ * same runtime dir. A daemon left running is shut down on the way out.
+ */
+const makeWorld = (launchctl = makeFakeLaunchctl()) =>
+	Effect.gen(function* () {
+		const fs = yield* FileSystem.FileSystem;
+		const root = yield* fs.makeTempDirectoryScoped({ prefix: 'dkc-' });
+		const paths = {
+			runtimeDir: root,
+			logFile: `${root}/logs/daemon.log`,
+			launchAgentsDir: `${root}/agents`,
+		};
+		const name = `dkc-${crypto.randomUUID().slice(0, 8)}`;
+
+		const optionsFor = (client: ClientOptions): DaemonOptions => ({
+			name,
+			buildId: client.build.buildId,
+			buildTime: client.build.buildTime,
+			command: client.command ?? [process.execPath, fixture],
+			env: {
+				PATH: '/usr/bin:/bin',
+				FIXTURE_RUNTIME_DIR: paths.runtimeDir,
+				FIXTURE_LOG_FILE: paths.logFile,
+				FIXTURE_AGENTS_DIR: paths.launchAgentsDir,
+				FIXTURE_BUILD_ID: client.spawnedBuildId ?? client.build.buildId,
+				FIXTURE_BUILD_TIME: String(client.build.buildTime),
+			},
+			startTimeout: client.startTimeout ?? '10 seconds',
+			shutdownGrace: '2 seconds',
+			paths,
+		});
+
+		const client = (options: ClientOptions) =>
+			makeDaemon(optionsFor(options)).pipe(Effect.provide(launchctl.layer));
+
+		const config = yield* resolveConfig(optionsFor({ build: buildA }));
+		yield* Effect.addFinalizer(() =>
+			shutdownAndWait(config).pipe(Effect.ignore),
+		);
+		return { client, config, launchctl, name };
+	});
+
+const scenario = <A, E>(
+	body: (
+		world: Effect.Success<ReturnType<typeof makeWorld>>,
+	) => Effect.Effect<
+		A,
+		E,
+		FileSystem.FileSystem | Path.Path | Launchctl | Scope.Scope
+	>,
+) =>
+	Effect.gen(function* () {
+		const world = yield* makeWorld();
+		return yield* body(world).pipe(Effect.provide(world.launchctl.layer));
+	}).pipe(Effect.scoped, Effect.provide(BunServices.layer));
+
+const runningOf = (daemon: Effect.Success<ReturnType<typeof makeDaemon>>) =>
+	daemon.status.pipe(
+		Effect.flatMap((status) =>
+			Option.isSome(status.running)
+				? Effect.succeed(status.running.value)
+				: Effect.fail('nothing running'),
+		),
+	);
+
+const onDemand = DaemonMode.onDemand('30 seconds');
+
+describe('connect', () => {
+	it.live(
+		'starts a daemon and reuses it',
+		() =>
+			scenario((world) =>
+				Effect.gen(function* () {
+					const client = yield* world.client({ build: buildA });
+					yield* Effect.scoped(client.connect({ ifNotRunning: onDemand }));
+					const started = yield* runningOf(client);
+					expect(started.buildId).toBe('build-a');
+					expect(started.mode).toEqual(onDemand);
+
+					yield* Effect.scoped(client.connect({ ifNotRunning: onDemand }));
+					expect((yield* runningOf(client)).pid).toBe(started.pid);
+
+					const second = yield* world.client({ build: buildA });
+					yield* Effect.scoped(second.connect());
+					expect((yield* runningOf(client)).pid).toBe(started.pid);
+				}),
+			),
+		timeout,
+	);
+
+	it.live(
+		'is DaemonNotRunning without ifNotRunning, and starts nothing',
+		() =>
+			scenario((world) =>
+				Effect.gen(function* () {
+					const client = yield* world.client({ build: buildA });
+					const error = yield* Effect.scoped(client.connect()).pipe(
+						Effect.flip,
+					);
+					expect(error._tag).toBe('DaemonNotRunning');
+					expect((yield* client.status).running).toEqual(Option.none());
+				}),
+			),
+		timeout,
+	);
+
+	it.live(
+		'is DaemonStartTimeout when the command exits at once',
+		() =>
+			scenario((world) =>
+				Effect.gen(function* () {
+					const client = yield* world.client({
+						build: buildA,
+						command: [process.execPath, '-e', ''],
+						startTimeout: '1 second',
+					});
+					const error = yield* Effect.scoped(
+						client.connect({ ifNotRunning: onDemand }),
+					).pipe(Effect.flip);
+					expect(error._tag).toBe('DaemonStartTimeout');
+				}),
+			),
+		timeout,
+	);
+
+	it.live(
+		'is DaemonStartTimeout when the program cannot be launched',
+		() =>
+			scenario((world) =>
+				Effect.gen(function* () {
+					const client = yield* world.client({
+						build: buildA,
+						command: ['/nonexistent/deskkit-daemon'],
+						startTimeout: '1 second',
+					});
+					const error = yield* Effect.scoped(
+						client.connect({ ifNotRunning: onDemand }),
+					).pipe(Effect.flip);
+					expect(error._tag).toBe('DaemonStartTimeout');
+				}),
+			),
+		timeout,
+	);
+
+	it.live(
+		'leaves a newer daemon alone and fails an older client with DaemonBuildMismatch',
+		() =>
+			scenario((world) =>
+				Effect.gen(function* () {
+					const newer = yield* world.client({ build: buildB });
+					yield* Effect.scoped(newer.connect({ ifNotRunning: onDemand }));
+					const before = yield* runningOf(newer);
+
+					const older = yield* world.client({ build: buildA });
+					const error = yield* Effect.scoped(
+						older.connect({ ifNotRunning: onDemand }),
+					).pipe(Effect.flip);
+					expect(error).toMatchObject({
+						_tag: 'DaemonBuildMismatch',
+						client: buildA,
+						daemon: buildB,
+					});
+					expect(yield* runningOf(newer)).toEqual(before);
+				}),
+			),
+		timeout,
+	);
+
+	it.live(
+		'replaces an older daemon with a newer client build, keeping its mode',
+		() =>
+			scenario((world) =>
+				Effect.gen(function* () {
+					const older = yield* world.client({ build: buildA });
+					yield* Effect.scoped(older.connect({ ifNotRunning: onDemand }));
+					const before = yield* runningOf(older);
+
+					const newer = yield* world.client({ build: buildB });
+					yield* Effect.scoped(newer.connect());
+					const after = yield* runningOf(newer);
+					expect(after.buildId).toBe('build-b');
+					expect(after.pid).not.toBe(before.pid);
+					expect(after.mode).toEqual(onDemand);
+				}),
+			),
+		timeout,
+	);
+
+	it.live(
+		'restarts once, then reports DaemonBuildMismatch when the new daemon still differs',
+		() =>
+			scenario((world) =>
+				Effect.gen(function* () {
+					const older = yield* world.client({ build: buildA });
+					yield* Effect.scoped(older.connect({ ifNotRunning: onDemand }));
+					const before = yield* runningOf(older);
+
+					const liar = yield* world.client({
+						build: buildB,
+						spawnedBuildId: 'build-c',
+					});
+					const error = yield* Effect.scoped(liar.connect()).pipe(Effect.flip);
+					expect(error).toMatchObject({
+						_tag: 'DaemonBuildMismatch',
+						client: buildB,
+						daemon: { buildId: 'build-c' },
+					});
+					const after = yield* runningOf(liar);
+					expect(after.pid).not.toBe(before.pid);
+				}),
+			),
+		timeout,
+	);
+});
+
+describe('connect with a LaunchAgent installed', () => {
+	const installPlist = (world: Effect.Success<ReturnType<typeof makeWorld>>) =>
+		Effect.gen(function* () {
+			const job = {
+				label: world.config.label,
+				plistPath: world.config.paths.plistPath,
+				command: world.config.command,
+				env: world.config.env,
+				home: yield* homeDir,
+				runtimeDir: world.config.paths.runtimeDir,
+				logFile: world.config.paths.logFile,
+			} satisfies LaunchdJob;
+			yield* writePlist(job);
+			world.launchctl.calls.length = 0;
+		});
+
+	const mutating = (world: Effect.Success<ReturnType<typeof makeWorld>>) =>
+		world.launchctl.calls.filter((call) => !call.startsWith('print'));
+
+	it.live(
+		'kickstarts the job instead of spawning',
+		() =>
+			scenario((world) =>
+				Effect.gen(function* () {
+					yield* installPlist(world);
+					world.launchctl.loaded.add(world.config.label);
+					const client = yield* world.client({
+						build: buildA,
+						startTimeout: '500 millis',
+					});
+					const error = yield* Effect.scoped(
+						client.connect({ ifNotRunning: onDemand }),
+					).pipe(Effect.flip);
+					// The fake launchctl starts no process.
+					expect(error._tag).toBe('DaemonStartTimeout');
+					expect(mutating(world).map((call) => call.split(' ')[0])).toEqual([
+						'kickstart',
+					]);
+					expect(mutating(world)[0]).not.toContain('-k');
+				}),
+			),
+		timeout,
+	);
+
+	it.live(
+		'kills a job that has a pid but a refusing socket',
+		() =>
+			scenario((world) =>
+				Effect.gen(function* () {
+					yield* installPlist(world);
+					world.launchctl.loaded.add(world.config.label);
+					world.launchctl.running.set(world.config.label, 4242);
+					const client = yield* world.client({
+						build: buildA,
+						startTimeout: '500 millis',
+					});
+					yield* Effect.scoped(client.connect({ ifNotRunning: onDemand })).pipe(
+						Effect.flip,
+					);
+					expect(mutating(world)[0]).toContain('kickstart -k');
+				}),
+			),
+		timeout,
+	);
+
+	it.live(
+		'loads an unloaded job before kickstarting it',
+		() =>
+			scenario((world) =>
+				Effect.gen(function* () {
+					yield* installPlist(world);
+					const client = yield* world.client({
+						build: buildA,
+						startTimeout: '500 millis',
+					});
+					yield* Effect.scoped(client.connect({ ifNotRunning: onDemand })).pipe(
+						Effect.flip,
+					);
+					expect(mutating(world).map((call) => call.split(' ')[0])).toEqual([
+						'kickstart',
+						'bootstrap',
+						'kickstart',
+					]);
+				}),
+			),
+		timeout,
+	);
+
+	it.live(
+		'does not touch launchd without ifNotRunning',
+		() =>
+			scenario((world) =>
+				Effect.gen(function* () {
+					yield* installPlist(world);
+					world.launchctl.loaded.add(world.config.label);
+					const client = yield* world.client({ build: buildA });
+					const error = yield* Effect.scoped(client.connect()).pipe(
+						Effect.flip,
+					);
+					expect(error._tag).toBe('DaemonNotRunning');
+					expect(mutating(world)).toEqual([]);
+				}),
+			),
+		timeout,
+	);
+});
