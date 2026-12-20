@@ -11,7 +11,7 @@ two modules; more land later under their own subpaths.
 - pnpm (package management) + Bun (runtime) — no Turborepo, no changesets, no CI: single package,
   git-dependency consumption only.
 - `@total-typescript/tsconfig` preset, biome (tabs, single quotes), `#/*` → `src/*` alias.
-- Effect v4 (`effect@4.0.5`) — including its CLI toolkit, `effect/cli`
+- Effect v4 (`effect@4.1.7`) — including its CLI toolkit, `effect/cli`
   (see the `src/cli.ts` bullet below) — `@effect/platform-bun`, `@effect/sql-sqlite-bun`, and drizzle-orm
   v1 release candidate (`1.0.0-rc.5-ab785fc`) are all `peerDependencies`, not `dependencies`: a nested copy of any
   of them in a consumer's tree would give it a second, incompatible `Effect<A,E,R>` type identity and

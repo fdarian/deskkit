@@ -170,14 +170,14 @@ importers:
         specifier: 2.4.15
         version: 2.4.15
       '@effect/platform-bun':
-        specifier: 4.0.5
-        version: 4.0.5(effect@4.0.5)
+        specifier: 4.1.7
+        version: 4.1.7(effect@4.1.7)
       '@effect/sql-sqlite-bun':
-        specifier: 4.0.5
-        version: 4.0.5(effect@4.0.5)
+        specifier: 4.1.7
+        version: 4.1.7(effect@4.1.7)
       '@effect/vitest':
-        specifier: 4.0.5
-        version: 4.0.5(effect@4.0.5)(vitest@4.1.10(@types/node@26.2.0)(vite@8.2.1(@types/node@26.2.0)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.12)(yaml@2.9.0)))
+        specifier: 4.1.7
+        version: 4.1.7(effect@4.1.7)(vitest@4.1.10(@types/node@26.2.0)(vite@8.2.1(@types/node@26.2.0)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.12)(yaml@2.9.0)))
       '@total-typescript/tsconfig':
         specifier: 1.0.4
         version: 1.0.4
@@ -186,16 +186,16 @@ importers:
         version: 1.3.14
       bun:
         specifier: runtime:latest
-        version: runtime:1.4.3
+        version: runtime:1.5.0
       drizzle-kit:
         specifier: 1.0.0-rc.5-ab785fc
         version: 1.0.0-rc.5-ab785fc
       drizzle-orm:
         specifier: 1.0.0-rc.5-ab785fc
-        version: 1.0.0-rc.5-ab785fc(@effect/sql-sqlite-bun@4.0.5(effect@4.0.5))(bun-types@1.3.14)(effect@4.0.5)
+        version: 1.0.0-rc.5-ab785fc(@effect/sql-sqlite-bun@4.1.7(effect@4.1.7))(bun-types@1.3.14)(effect@4.1.7)
       effect:
-        specifier: 4.0.5
-        version: 4.0.5
+        specifier: 4.1.7
+        version: 4.1.7
       typescript:
         specifier: 7.0.2
         version: 7.0.2
@@ -265,26 +265,26 @@ packages:
   '@drizzle-team/brocli@0.12.0':
     resolution: {integrity: sha512-mlUE+rZ8CatQekLhnaiN91Iemdd+e2gFKooGlnRB3oPTL3VghLfX24dx7HrzMNeC1JrIB/0kpsfyty3f5HNfxQ==}
 
-  '@effect/platform-bun@4.0.5':
-    resolution: {integrity: sha512-tB/GapZ/bVoCbwRgnojGP4TwopvkMoFoSCipXT1sf0guvG/2oRVhWzJW/1vkrYFEdLM7XyRnVVLrSJyqdok7DA==}
+  '@effect/platform-bun@4.1.7':
+    resolution: {integrity: sha512-UWWFcWhpjtV/A1EUBaIGqCghCIAZmKaJndjV2pHdv4M7Rz/mP+jGwaX5zApX6QYc1dz0CXLO0bkhovQGJI5Zhg==}
     peerDependencies:
-      effect: ^4.0.5
+      effect: ^4.1.7
 
-  '@effect/platform-node-shared@4.0.5':
-    resolution: {integrity: sha512-a8rCdEkfZBGe9C6bsIjxVZuRp73svIyK5IHwHdDAVsvZXjrbkxusfI+rZ8WlX31RP1mKizwI/E72GQTNfdMWHw==}
-    engines: {node: '>=18.0.0'}
+  '@effect/platform-node-shared@4.1.7':
+    resolution: {integrity: sha512-EDnlB5zL6EW0ahVAeQAUtpuMHc/0yruMLKBsX3nC4Zn3PuG4McWv2A6Rvdk2OUSFM/OFTCclt3sKWNCvk3pEUw==}
+    engines: {node: '>=22.19.0'}
     peerDependencies:
-      effect: ^4.0.5
+      effect: ^4.1.7
 
-  '@effect/sql-sqlite-bun@4.0.5':
-    resolution: {integrity: sha512-gL6mOT/BPM/AOWzcHhFphv6092zpgbJC79j29vfORakJ2ZLE/p+Eah9DeahokI6WBOk7AqFcaXsKVnjJBTUNXw==}
+  '@effect/sql-sqlite-bun@4.1.7':
+    resolution: {integrity: sha512-bnJAUku+uZy/CWdIwoI9ua89dSPl1sFh0HkZ8qGa6rcEtrSwM1Vw1gi7qJ7DhNsHpiuaqYHo8/IA9nu1qnJIgg==}
     peerDependencies:
-      effect: ^4.0.5
+      effect: ^4.1.7
 
-  '@effect/vitest@4.0.5':
-    resolution: {integrity: sha512-q64paZ/i4V2NiRhTyqCmT2KiDbFjlxc2EZrZca8GGt+Nf8844946HyJM5bPk/q+YeRkFSxIrlCs+J+LSfky/wA==}
+  '@effect/vitest@4.1.7':
+    resolution: {integrity: sha512-4Rj7db3Zol7HtCkuQ2KZ26KrbIWIKAS2rpvH5s3drB1sMZh93nSaK6zXZ6EOtMtWl2CM/flz7tJ8ADaMCRHUWw==}
     peerDependencies:
-      effect: ^4.0.5
+      effect: ^4.1.7
       vitest: '>=5.0.0 <6.0.0'
 
   '@esbuild/aix-ppc64@0.25.12':
@@ -882,57 +882,57 @@ packages:
   bun-types@1.3.14:
     resolution: {integrity: sha512-4N0ig0fEomHt5R0KCFWjovxow98rIoRwKolrYdCcknNwMekCXRnWEUvgu5soYV8QXtVsrUD8B95MBOZGPvr6KQ==}
 
-  bun@runtime:1.4.3:
+  bun@runtime:1.5.0:
     resolution:
       type: variations
       variants:
         - resolution:
             archive: zip
             bin: bun
-            integrity: sha256-gK/UwGm0am+o8+xSC+vHUKeEPkqNW5WD0prUNsAKNAM=
+            integrity: sha256-8ZTCyXwYzzseVbW+hrzG8x2PthThltomaYbfRAJ+bmc=
             prefix: bun-darwin-aarch64
             type: binary
-            url: https://github.com/oven-sh/bun/releases/download/bun-v1.4.3/bun-darwin-aarch64.zip
+            url: https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-darwin-aarch64.zip
           targets:
             - cpu: arm64
               os: darwin
         - resolution:
             archive: zip
             bin: bun
-            integrity: sha256-YmYOZDjrhyJ4h3rMp34RUtXQMTJN82jUqBtCghFInS0=
+            integrity: sha256-AvwRv4SuT8D/i2PnRPTiVZmidxCeFE9lsOL0kbyeKdU=
             prefix: bun-darwin-x64
             type: binary
-            url: https://github.com/oven-sh/bun/releases/download/bun-v1.4.3/bun-darwin-x64.zip
+            url: https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-darwin-x64.zip
           targets:
             - cpu: x64
               os: darwin
         - resolution:
             archive: zip
             bin: bun
-            integrity: sha256-nGofopdhZ4Z+gtbUB4ByYV1rXavnFsyS/sQ9H38/O5E=
+            integrity: sha256-V56JfgUjBzbht0ZV8ST1WQta6es0VZPsOYrG6CEe7N4=
             prefix: bun-freebsd-aarch64
             type: binary
-            url: https://github.com/oven-sh/bun/releases/download/bun-v1.4.3/bun-freebsd-aarch64.zip
+            url: https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-freebsd-aarch64.zip
           targets:
             - cpu: arm64
               os: freebsd
         - resolution:
             archive: zip
             bin: bun
-            integrity: sha256-Xt2McqEwfDx6zhf5hWlkqY4pGSF1Ly1tlDAJZ2l+s6g=
+            integrity: sha256-tRf+aUdSnT/J4HEQIqC3TgaOTQ2x4tU+Knr6NxZSx0o=
             prefix: bun-freebsd-x64
             type: binary
-            url: https://github.com/oven-sh/bun/releases/download/bun-v1.4.3/bun-freebsd-x64.zip
+            url: https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-freebsd-x64.zip
           targets:
             - cpu: x64
               os: freebsd
         - resolution:
             archive: zip
             bin: bun
-            integrity: sha256-jeigADzCcHu1VYh+PUUOJOHt8/YF9JE5PontYaiFNCA=
+            integrity: sha256-tfDe1Yaw34sB5u1nR8fjT+Pe7S8+KlYAxcQxcrKvLUM=
             prefix: bun-linux-aarch64-musl
             type: binary
-            url: https://github.com/oven-sh/bun/releases/download/bun-v1.4.3/bun-linux-aarch64-musl.zip
+            url: https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-linux-aarch64-musl.zip
           targets:
             - cpu: arm64
               os: linux
@@ -940,20 +940,20 @@ packages:
         - resolution:
             archive: zip
             bin: bun
-            integrity: sha256-76mBPaXtckI7+Ef5FujSxHwNd2rdlyNUAmp14Q2pqiE=
+            integrity: sha256-JPAjC8twdHz0iSAZeiK6TgV9Z2NjgaOnZLanf3Bi8Vk=
             prefix: bun-linux-aarch64
             type: binary
-            url: https://github.com/oven-sh/bun/releases/download/bun-v1.4.3/bun-linux-aarch64.zip
+            url: https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-linux-aarch64.zip
           targets:
             - cpu: arm64
               os: linux
         - resolution:
             archive: zip
             bin: bun
-            integrity: sha256-bp6phVTqDQXv2lhArikmGKqjre/WawhTUgxchqN+rJw=
+            integrity: sha256-+PvCsL20lXM+cDBqYn5OqG2Crm1Bk7fwoclBp8M/fXE=
             prefix: bun-linux-x64-musl
             type: binary
-            url: https://github.com/oven-sh/bun/releases/download/bun-v1.4.3/bun-linux-x64-musl.zip
+            url: https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-linux-x64-musl.zip
           targets:
             - cpu: x64
               os: linux
@@ -961,34 +961,34 @@ packages:
         - resolution:
             archive: zip
             bin: bun
-            integrity: sha256-PnMFKNiXdfA/h/BcBnh8TfQJnQo38/JS57gpyyOBbhg=
+            integrity: sha256-qIJw1DASw90L9B8Zd691OFHDg7F5yImuHbqCLENTO44=
             prefix: bun-linux-x64
             type: binary
-            url: https://github.com/oven-sh/bun/releases/download/bun-v1.4.3/bun-linux-x64.zip
+            url: https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-linux-x64.zip
           targets:
             - cpu: x64
               os: linux
         - resolution:
             archive: zip
             bin: bun.exe
-            integrity: sha256-Xo8ULvciy8n2fcBooWbkbucr6DB7OMrHGGWJ0vrOZo8=
+            integrity: sha256-V0h2d89DEKN3C26rh1hhHLJnpAtQ318T7v0Lzf8uQsU=
             prefix: bun-windows-aarch64
             type: binary
-            url: https://github.com/oven-sh/bun/releases/download/bun-v1.4.3/bun-windows-aarch64.zip
+            url: https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-windows-aarch64.zip
           targets:
             - cpu: arm64
               os: win32
         - resolution:
             archive: zip
             bin: bun.exe
-            integrity: sha256-C/hOgIVSvupnvxICooejXGyCXYN7KHs/jp3VE9ujXT0=
+            integrity: sha256-oNFM2sajuXyyMvoHhv03HyY0JBBn4+a38O1z3LMFRRE=
             prefix: bun-windows-x64
             type: binary
-            url: https://github.com/oven-sh/bun/releases/download/bun-v1.4.3/bun-windows-x64.zip
+            url: https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-windows-x64.zip
           targets:
             - cpu: x64
               os: win32
-    version: 1.4.3
+    version: 1.5.0
     hasBin: true
 
   chai@6.2.2:
@@ -1155,8 +1155,8 @@ packages:
       zod:
         optional: true
 
-  effect@4.0.5:
-    resolution: {integrity: sha512-BY4/28NlpOd99yzmV741xbVGmp+1U7tks4oB7F/Png64bTa5tm5eCA6W0RiXsnuLDDoJpjfVSo4Dnq4BZb/89Q==}
+  effect@4.1.7:
+    resolution: {integrity: sha512-8QUe2XO3auHF5r7+bfIDWxyXlLA0sso4Sia1QYP+vrYA7qb3sq1u2eJmhyXGmKc8yZ+TY2SNxPozeMdyKmWing==}
 
   es-module-lexer@2.3.1:
     resolution: {integrity: sha512-shc1dbU90Yl/xq1QrC7QRtfcwURZuVRfPhZbDoldJ1cn1gzDvBaBWlv0eFolj5+0znnPJz5TXLxsN77X/12KTA==}
@@ -1440,8 +1440,8 @@ packages:
     engines: {node: '>=8'}
     hasBin: true
 
-  ws@8.22.0:
-    resolution: {integrity: sha512-Ydggc987+RO0AnWtZ/7Wq9FtNvcrL1b/RO0ud9mWjUPgDrsAAwQSF51sm2hm1XofbU/4jkpGEsLFsZZxU+1DOg==}
+  ws@8.23.4:
+    resolution: {integrity: sha512-fCvBW950sCPQdxt9hnxMvBNfEuoVX+yoX47AfFV1lrNkH2UVa51ek9M44MbNYqJ8yL6akB3JNdzSYGjeDv3DMw==}
     engines: {node: '>=10.0.0'}
     peerDependencies:
       bufferutil: ^4.0.1
@@ -1496,30 +1496,30 @@ snapshots:
 
   '@drizzle-team/brocli@0.12.0': {}
 
-  '@effect/platform-bun@4.0.5(effect@4.0.5)':
+  '@effect/platform-bun@4.1.7(effect@4.1.7)':
     dependencies:
-      '@effect/platform-node-shared': 4.0.5(effect@4.0.5)
-      effect: 4.0.5
+      '@effect/platform-node-shared': 4.1.7(effect@4.1.7)
+      effect: 4.1.7
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
 
-  '@effect/platform-node-shared@4.0.5(effect@4.0.5)':
+  '@effect/platform-node-shared@4.1.7(effect@4.1.7)':
     dependencies:
       '@types/ws': 8.18.2
-      effect: 4.0.5
-      ws: 8.22.0
+      effect: 4.1.7
+      ws: 8.23.4
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
 
-  '@effect/sql-sqlite-bun@4.0.5(effect@4.0.5)':
+  '@effect/sql-sqlite-bun@4.1.7(effect@4.1.7)':
     dependencies:
-      effect: 4.0.5
+      effect: 4.1.7
 
-  '@effect/vitest@4.0.5(effect@4.0.5)(vitest@4.1.10(@types/node@26.2.0)(vite@8.2.1(@types/node@26.2.0)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.12)(yaml@2.9.0)))':
+  '@effect/vitest@4.1.7(effect@4.1.7)(vitest@4.1.10(@types/node@26.2.0)(vite@8.2.1(@types/node@26.2.0)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.12)(yaml@2.9.0)))':
     dependencies:
-      effect: 4.0.5
+      effect: 4.1.7
       vitest: 4.1.10(@types/node@26.2.0)(vite@8.2.1(@types/node@26.2.0)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.12)(yaml@2.9.0))
 
   '@esbuild/aix-ppc64@0.25.12':
@@ -1862,7 +1862,7 @@ snapshots:
     dependencies:
       '@types/node': 26.2.0
 
-  bun@runtime:1.4.3: {}
+  bun@runtime:1.5.0: {}
 
   chai@6.2.2: {}
 
@@ -1878,13 +1878,13 @@ snapshots:
       get-tsconfig: 4.14.1
       jiti: 2.7.0
 
-  drizzle-orm@1.0.0-rc.5-ab785fc(@effect/sql-sqlite-bun@4.0.5(effect@4.0.5))(bun-types@1.3.14)(effect@4.0.5):
+  drizzle-orm@1.0.0-rc.5-ab785fc(@effect/sql-sqlite-bun@4.1.7(effect@4.1.7))(bun-types@1.3.14)(effect@4.1.7):
     optionalDependencies:
-      '@effect/sql-sqlite-bun': 4.0.5(effect@4.0.5)
+      '@effect/sql-sqlite-bun': 4.1.7(effect@4.1.7)
       bun-types: 1.3.14
-      effect: 4.0.5
+      effect: 4.1.7
 
-  effect@4.0.5: {}
+  effect@4.1.7: {}
 
   es-module-lexer@2.3.1: {}
 
@@ -2157,7 +2157,7 @@ snapshots:
       siginfo: 2.0.0
       stackback: 0.0.2
 
-  ws@8.22.0: {}
+  ws@8.23.4: {}
 
   yaml@2.9.0:
     optional: true
