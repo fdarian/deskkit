@@ -1,5 +1,5 @@
 import * as BunFileSystem from '@effect/platform-bun/BunFileSystem';
-import { describe, expect, it } from '@effect/vitest';
+import { describe, expect, it, vi } from '@effect/vitest';
 import type { SupportedMessagePort } from '@orpc/client/message-port';
 import { Deferred, Effect, Fiber, FileSystem, Option, Queue } from 'effect';
 import {
@@ -150,6 +150,38 @@ describe('DaemonPort over a unix socket', () => {
 			const got = yield* collect(pair.server.port, 3);
 			expect(got).toEqual(['one', new Uint8Array([2]), 'three']);
 		}).pipe(Effect.scoped, Effect.provide(BunFileSystem.layer)),
+	);
+
+	it.live(
+		'reports a throwing message listener and keeps delivering to the others',
+		() =>
+			Effect.gen(function* () {
+				const reported: Array<unknown> = [];
+				const spy = vi
+					.spyOn(globalThis, 'reportError')
+					.mockImplementation((error) => {
+						reported.push(error);
+					});
+				yield* Effect.addFinalizer(() => Effect.sync(() => spy.mockRestore()));
+				const pair = yield* connectedPair;
+				yield* pair.server.openApp;
+				yield* pair.client.openApp;
+
+				const boom = new Error('listener failed');
+				const received: Array<string | Uint8Array> = [];
+				pair.server.port.addEventListener('message', () => {
+					throw boom;
+				});
+				pair.server.port.addEventListener('message', (event) => {
+					received.push(event.data);
+				});
+				pair.client.port.postMessage('one');
+				pair.client.port.postMessage('two');
+				yield* Effect.sleep('100 millis');
+
+				expect(received).toEqual(['one', 'two']);
+				expect(reported).toEqual([boom, boom]);
+			}).pipe(Effect.scoped, Effect.provide(BunFileSystem.layer)),
 	);
 
 	it.live('holds app frames until openApp, then delivers them', () =>

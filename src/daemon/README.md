@@ -102,7 +102,8 @@ BunRuntime.runMain(program);
 
 `onConnection` runs once per client, after its handshake, with the port open. Return promptly —
 attach listeners rather than running the session inside it; the connection's control messages
-aren't read until it returns.
+aren't read until it returns. A message listener that throws is reported through `reportError`, like on a
+DOM `MessagePort`; the other listeners and later messages still get delivered.
 
 The daemon reads its mode from the `DESKKIT_DAEMON_MODE` environment variable, which whoever
 started it sets. To run it by hand during development, pass `serve({ mode, onConnection })`; the

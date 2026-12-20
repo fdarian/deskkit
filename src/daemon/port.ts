@@ -150,11 +150,22 @@ export const makeDaemonConnection = (
 		const deliver = () => {
 			if (delivering || !appOpen) return;
 			delivering = true;
-			while (messageListeners.size > 0 && inbound.length > 0) {
-				const data = inbound.shift() as string | Uint8Array;
-				for (const listener of [...messageListeners]) listener({ data });
+			try {
+				while (messageListeners.size > 0 && inbound.length > 0) {
+					const data = inbound.shift() as string | Uint8Array;
+					for (const listener of [...messageListeners]) {
+						// Like a DOM MessagePort: a throwing listener is reported, never
+						// allowed to stop the other listeners or later messages.
+						try {
+							listener({ data });
+						} catch (error) {
+							globalThis.reportError(error);
+						}
+					}
+				}
+			} finally {
+				delivering = false;
 			}
-			delivering = false;
 		};
 
 		const sendFrame = (frame: Frame) =>
