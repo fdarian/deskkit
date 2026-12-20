@@ -1,5 +1,5 @@
 import { Duration, Effect } from 'effect';
-import type { DaemonConfig } from './config.ts';
+import { type DaemonConfig, daemonExitTimeout } from './config.ts';
 import { DaemonFileError, DaemonStartTimeout } from './errors.ts';
 import { dial } from './handshake.ts';
 import {
@@ -37,12 +37,12 @@ export const mapLockErrors =
 		);
 
 /**
- * How long a client waits for `control.lock`. The holder may be mid-restart,
- * which can take up to a `startTimeout` to shut the old daemon down and
- * another to bring the new one up.
+ * How long a client waits for `control.lock`. The holder may be mid-replace,
+ * which can take a full `daemonExitTimeout` to shut the old daemon down and
+ * a `startTimeout` to bring the new one up.
  */
 export const controlLockTimeout = (config: DaemonConfig) =>
-	Duration.times(config.startTimeout, 2);
+	Duration.sum(daemonExitTimeout(config), config.startTimeout);
 
 /**
  * Sends one control message over a `'control'` connection, which the daemon
@@ -71,7 +71,7 @@ export const waitForDaemonGone = (config: DaemonConfig) =>
 	lockWithRetry(
 		config.paths.daemonLockPath,
 		LOCK_RETRY_INTERVAL,
-		config.startTimeout,
+		daemonExitTimeout(config),
 	).pipe(
 		mapLockErrors(config),
 		Effect.flatMap((lock) => releaseLock(lock)),
@@ -79,7 +79,7 @@ export const waitForDaemonGone = (config: DaemonConfig) =>
 
 /**
  * Asks the running daemon to shut down and returns once it has released
- * `daemon.lock`, bounded by `startTimeout`. Nothing running is fine: there
+ * `daemon.lock`, bounded by `daemonExitTimeout`. Nothing running is fine: there
  * is nothing to shut down. A daemon that is already on its way out (refusing
  * connections, lock still held) is waited for all the same.
  */

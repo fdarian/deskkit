@@ -67,7 +67,7 @@ rooted in the calling process's `HOME`, and that same `HOME` is handed to the da
 | `env` | The daemon's whole environment — see [Environment and working directory](#environment-and-working-directory). |
 | `label` | The launchd label. Default `dev.<name>.daemon`. |
 | `processType` | launchd `ProcessType` (`Background`, `Interactive`, …). Unset by default. |
-| `startTimeout` | How long a client waits for a freshly started daemon to answer, and for `control.lock` (twice this). Default 15 seconds. |
+| `startTimeout` | How long a client waits for a freshly started daemon to answer. It is also the slack added to `shutdownGrace` when waiting for an old daemon to exit or for `control.lock`. Default 15 seconds. |
 | `shutdownGrace` | How long a shutting-down daemon lets `keepAwake` work finish before interrupting it. Default 30 seconds. |
 | `paths` | `{ runtimeDir?, logFile?, launchAgentsDir? }` — see [Paths](#paths). |
 
@@ -248,7 +248,7 @@ All are `Schema.TaggedError`s exported from `deskkit/daemon`.
 | Error | When |
 |---|---|
 | `DaemonNotRunning` | `connect` with no `ifNotRunning` and nothing answering. |
-| `DaemonStartTimeout` | A started daemon never answered within `startTimeout`, or `control.lock` stayed held for twice that. |
+| `DaemonStartTimeout` | A started daemon never answered within `startTimeout`, an old daemon was still running after `shutdownGrace` + 5 seconds + `startTimeout`, or `control.lock` stayed held for that plus another `startTimeout`. |
 | `DaemonBuildMismatch` | See [Versions](#versions). |
 | `HandshakeError` | A peer answered the handshake wrongly or took over 5 seconds. |
 | `LaunchctlError` | `launchctl` failed to run or exited unexpectedly. |
@@ -257,4 +257,4 @@ All are `Schema.TaggedError`s exported from `deskkit/daemon`.
 | `UnsafeRuntimeDir`, `DaemonFileError` | The runtime dir isn't safe to use, or a filesystem operation on a daemon-owned path failed. |
 | `DaemonModeMissing` | `serve` with neither `DESKKIT_DAEMON_MODE` nor a `mode` option. |
 | `SetModeInsideDaemon` | `setMode` from the process that's serving. |
-| `LockTimeout`, `LockFileError` | `serve` couldn't get `daemon.lock` within `startTimeout`, or couldn't open the lock file. |
+| `LockTimeout`, `LockFileError` | `serve` couldn't get `daemon.lock` within `shutdownGrace` + 5 seconds + `startTimeout` (the longest a draining incumbent holds it), or couldn't open the lock file. |

@@ -31,6 +31,9 @@ export interface DaemonOptions {
 export const DEFAULT_START_TIMEOUT = Duration.seconds(15);
 export const DEFAULT_SHUTDOWN_GRACE = Duration.seconds(30);
 
+/** After `shutdownGrace`, how long interrupted `keepAwake` work gets to unwind before `serve` returns anyway. */
+export const INTERRUPTED_HOLDS_UNWIND = Duration.seconds(5);
+
 /** `DaemonOptions` with every default applied and the paths resolved. */
 export interface DaemonConfig {
 	readonly name: string;
@@ -75,3 +78,15 @@ export const resolveConfig = (
 			paths,
 		} satisfies DaemonConfig;
 	});
+
+/**
+ * The longest a daemon told to shut down can still hold `daemon.lock`: a full
+ * `shutdownGrace` of `keepAwake` work, the time that work gets to unwind once
+ * interrupted, and `startTimeout` of slack for the rest of its teardown.
+ * Every wait for a daemon to be gone is bounded by this, not `startTimeout`.
+ */
+export const daemonExitTimeout = (config: DaemonConfig) =>
+	Duration.sum(
+		Duration.sum(config.shutdownGrace, INTERRUPTED_HOLDS_UNWIND),
+		config.startTimeout,
+	);

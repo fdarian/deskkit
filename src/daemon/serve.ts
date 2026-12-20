@@ -12,7 +12,11 @@ import {
 	Stream,
 	SubscriptionRef,
 } from 'effect';
-import type { DaemonConfig } from './config.ts';
+import {
+	type DaemonConfig,
+	daemonExitTimeout,
+	INTERRUPTED_HOLDS_UNWIND,
+} from './config.ts';
 import * as DaemonMode from './DaemonMode.ts';
 import {
 	DaemonFileError,
@@ -44,9 +48,6 @@ import {
 	daemonSocketHandlers,
 } from './port.ts';
 import { type ControlMessage, Shutdown } from './protocol.ts';
-
-/** After `shutdownGrace`, how long interrupted `keepAwake` work gets to unwind before `serve` returns anyway. */
-const INTERRUPTED_HOLDS_UNWIND = Duration.seconds(5);
 
 /**
  * Per `Daemon.make` instance, shared by `serve` and `keepAwake` (and, via
@@ -152,7 +153,7 @@ const claimDaemonLock = (config: DaemonConfig, mode: DaemonMode.DaemonMode) => {
 	const waitForLock = lockWithRetry(
 		path,
 		LOCK_RETRY_INTERVAL,
-		config.startTimeout,
+		daemonExitTimeout(config),
 	).pipe(Effect.map(Option.some));
 	return tryLock(path).pipe(
 		Effect.map(Option.some),

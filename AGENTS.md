@@ -103,6 +103,10 @@ their own subpaths.
     (`spawnDetached`, or launchd `kickstart` when a plist is installed), and the one-per-`connect`
     version replacement. `lifecycle.ts` holds what `connect` and `setMode` share
     (`shutdownAndWait`, `controlLockTimeout`).
+    Every wait for an old daemon to be gone (`waitForDaemonGone`, `serve`'s post-displace lock wait) is
+    bounded by `daemonExitTimeout` in `config.ts` — `shutdownGrace` + the 5s interrupted-work unwind +
+    `startTimeout` — not `startTimeout` alone, since a draining daemon keeps `daemon.lock` that long.
+    `controlLockTimeout` is that plus another `startTimeout` (it wraps a full replace).
   - `launchd.ts`, `mode.ts` — `Launchctl` (the one service that executes `launchctl`; tests swap it),
     plist rendering/atomic write, the bootout → await → bootstrap `reload`; and `status`/`setMode`/
     `applyMode`, the mode-transition table.
@@ -236,7 +240,7 @@ accepts pre-read migrations instead of a folder path.
 - **Starting through launchd holds `control.lock` until the daemon answers.** `kickstart -k` on a job
   that is merely still booting kills it, so a second client must find the daemon up on its re-dial
   rather than kick it again. A plain spawn needs no such lock — `daemon.lock` already makes a duplicate
-  exit. `setMode` and `connect` wait up to `2 × startTimeout` for it (the holder may be mid-restart).
+  exit. `setMode` and `connect` wait up to `controlLockTimeout` for it (the holder may be mid-replace).
 - **The plist's bytes must be deterministic.** `plistMatches` compares the installed file to a fresh
   render as a string, which is how `setMode(alwaysOn)` knows it can leave a running daemon alone. That
   rests on sorted env keys and no inherited environment (`spawn.ts` and the plist use exactly

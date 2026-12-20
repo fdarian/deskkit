@@ -16,6 +16,7 @@ import {
 import { resolveConfig } from '../src/daemon/config.ts';
 import * as DaemonMode from '../src/daemon/DaemonMode.ts';
 import { dial, type HandshakeIntent, probe } from '../src/daemon/handshake.ts';
+import { shutdownAndWait } from '../src/daemon/lifecycle.ts';
 import type { DaemonPort } from '../src/daemon/port.ts';
 import { SetMode, Shutdown } from '../src/daemon/protocol.ts';
 import {
@@ -697,6 +698,60 @@ describe('serve lock contention', () => {
 				).toBe(true);
 			}),
 		),
+	);
+
+	it.live(
+		'AlwaysOn waits out an incumbent draining keepAwake work longer than startTimeout',
+		() =>
+			run(
+				Effect.gen(function* () {
+					const first = yield* makeDaemon({
+						startTimeout: '500 millis',
+						shutdownGrace: '5 seconds',
+					});
+					const incumbent = yield* startServe(
+						first,
+						DaemonMode.onDemand('30 seconds'),
+					);
+					yield* awaitServing(first);
+					yield* Effect.forkChild(
+						keepAwake(first.state)(Effect.sleep('1500 millis')),
+					);
+					const replacement = yield* startServe(
+						{ config: first.config, state: yield* makeServeState },
+						DaemonMode.alwaysOn,
+					);
+					const incumbentExit = yield* finishesWithin(incumbent, '4 seconds');
+					expect(
+						Option.isSome(incumbentExit) && Exit.isSuccess(incumbentExit.value),
+					).toBe(true);
+					yield* awaitServing(first);
+					expect(
+						Option.isNone(yield* finishesWithin(replacement, '10 millis')),
+					).toBe(true);
+				}),
+			),
+	);
+
+	it.live(
+		'shutdownAndWait outlasts startTimeout while keepAwake work drains within the grace',
+		() =>
+			run(
+				Effect.gen(function* () {
+					const daemon = yield* makeDaemon({
+						startTimeout: '500 millis',
+						shutdownGrace: '5 seconds',
+					});
+					yield* startServe(daemon, DaemonMode.onDemand('30 seconds'));
+					yield* awaitServing(daemon);
+					yield* Effect.forkChild(
+						keepAwake(daemon.state)(Effect.sleep('1500 millis')),
+					);
+					const waited = yield* timed(shutdownAndWait(daemon.config));
+					expect(waited.millis).toBeGreaterThan(1_000);
+					expect(Option.isNone(yield* probe(daemon.config))).toBe(true);
+				}),
+			),
 	);
 
 	it.live('takes over a stale socket file left by a dead daemon', () =>
