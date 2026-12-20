@@ -18,7 +18,12 @@ import {
 	mapLockErrors,
 	shutdownAndWait,
 } from './lifecycle.ts';
-import { LOCK_RETRY_INTERVAL, lockScoped } from './lock.ts';
+import {
+	LOCK_RETRY_INTERVAL,
+	lockScoped,
+	releaseLock,
+	tryLock,
+} from './lock.ts';
 import { applyMode } from './mode.ts';
 import { ensureLogDir, ensureRuntimeDir } from './paths.ts';
 import type { DaemonConnection } from './port.ts';
@@ -39,10 +44,10 @@ type Answer =
 	| { readonly _tag: 'Mismatch'; readonly reply: Mismatch };
 
 /** Whatever started the daemon being waited for; all `awaitUp` needs is whether it died. */
-type Starter = Pick<SpawnedDaemon, 'exited'>;
+type Starter = Pick<SpawnedDaemon, 'exit'>;
 
 /** launchd restarts a managed daemon itself; there is no child of ours to watch. */
-const managedStarter: Starter = { exited: Effect.succeed(false) };
+const managedStarter: Starter = { exit: Effect.succeedNone };
 
 const buildOf = (reply: Mismatch): BuildInfo => ({
 	buildId: reply.buildId,
@@ -94,11 +99,16 @@ const backoff = Schedule.min([
 	Schedule.spaced('250 millis'),
 ]);
 
+/** Children that may exit with no socket before `awaitUp` stops respawning. */
+const MAX_EXITED_STARTERS = 3;
+
 /**
  * Dials until something answers, for up to `startTimeout`. A starter that
- * has exited while the socket is still dead is replaced with `respawn`.
- * Refusals and early closes are the normal sound of a daemon that is still
- * booting or on its way out, so both are retried alike.
+ * has exited while the socket is still dead is replaced with `respawn`, until
+ * `MAX_EXITED_STARTERS` of them have: a binary that exits at once would
+ * otherwise be respawned on every backoff tick. Refusals and early closes are
+ * the normal sound of a daemon that is still booting or on its way out, so
+ * both are retried alike.
  */
 const awaitUp = <E, R>(
 	config: DaemonConfig,
@@ -108,10 +118,28 @@ const awaitUp = <E, R>(
 ) =>
 	Effect.gen(function* () {
 		const starter = yield* Ref.make(first);
+		const exitedStarters = yield* Ref.make(0);
 		const respawnIfExited = Effect.gen(function* () {
-			if (yield* (yield* Ref.get(starter)).exited) {
-				yield* Ref.set(starter, yield* respawn);
+			const exit = yield* (yield* Ref.get(starter)).exit;
+			if (Option.isNone(exit)) return;
+			const exitedCount = yield* Ref.updateAndGet(exitedStarters, (n) => n + 1);
+			if (exitedCount >= MAX_EXITED_STARTERS) {
+				// A child that lost `daemon.lock` exits cleanly while the winner is
+				// still booting; only a free lock means no daemon is on its way.
+				const free = yield* tryLock(config.paths.daemonLockPath).pipe(
+					Effect.flatMap(releaseLock),
+					Effect.as(true),
+					Effect.catchTag('LockHeld', () => Effect.succeed(false)),
+					mapLockErrors(config),
+				);
+				if (!free) return;
+				return yield* new DaemonStartTimeout({
+					startTimeout: config.startTimeout,
+					exitCode: exit.value.code,
+					signal: exit.value.signal,
+				});
 			}
+			yield* Ref.set(starter, yield* respawn);
 		});
 		return yield* attemptDial(config, scope).pipe(
 			Effect.tapErrorTag('DaemonUnreachable', () => respawnIfExited),

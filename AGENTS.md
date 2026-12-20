@@ -104,13 +104,17 @@ their own subpaths.
     (`spawnDetached`, or launchd `kickstart` when a plist is installed), and the one-per-`connect`
     version replacement. `lifecycle.ts` holds what `connect` and `setMode` share
     (`shutdownAndWait`, `controlLockTimeout`).
+    `awaitUp` respawns a child that exited with no socket up, but stops at the third such exit and fails
+    with `DaemonStartTimeout` (last `exitCode`/`signal`) — only if `daemon.lock` is free: a child that
+    exited 0 because it lost the lock race to a still-booting daemon must not count against that daemon.
     Every wait for an old daemon to be gone (`waitForDaemonGone`, `serve`'s post-displace lock wait) is
     bounded by `daemonExitTimeout` in `config.ts` — `shutdownGrace` + the 5s interrupted-work unwind +
     `startTimeout` — not `startTimeout` alone, since a draining daemon keeps `daemon.lock` that long.
     `controlLockTimeout` is that plus another `startTimeout` (it wraps a full replace).
   - `launchd.ts`, `mode.ts` — `Launchctl` (the one service that executes `launchctl`; tests swap it),
     plist rendering/atomic write, the bootout → await → bootstrap `reload`; and `status`/`setMode`/
-    `applyMode`, the mode-transition table.
+    `applyMode`, the mode-transition table. `bootout` SIGTERMs, so AlwaysOn → OnDemand sends the daemon
+    a graceful `Shutdown` first; the fake's `onBootout` hook is where a test kills the daemon it stands in for.
 - `test/support/fake-launchctl.ts` — a state-machine fake of the `launchctl` subcommands the daemon
   uses, including `print` exiting 113 for an unloaded job and `bootstrap` over a loaded one failing
   with errno 5.

@@ -20,6 +20,7 @@ import {
 	writePlist,
 } from '../src/daemon/launchd.ts';
 import { shutdownAndWait } from '../src/daemon/lifecycle.ts';
+import { releaseLock, tryLock } from '../src/daemon/lock.ts';
 import { homeDir } from '../src/daemon/paths.ts';
 import { spawnDetached } from '../src/daemon/spawn.ts';
 import { makeFakeLaunchctl } from './support/fake-launchctl.ts';
@@ -168,6 +169,60 @@ describe('connect', () => {
 						client.connect({ ifNotRunning: onDemand }),
 					).pipe(Effect.flip);
 					expect(error._tag).toBe('DaemonStartTimeout');
+				}),
+			),
+		timeout,
+	);
+
+	it.live(
+		'gives up after a few spawns of a command that keeps exiting, naming its exit code',
+		() =>
+			scenario((world) =>
+				Effect.gen(function* () {
+					const client = yield* world.client({
+						build: buildA,
+						command: ['/bin/sh', '-c', 'echo spawned; exit 7'],
+						startTimeout: '30 seconds',
+					});
+					const started = Date.now();
+					const error = yield* Effect.scoped(
+						client.connect({ ifNotRunning: onDemand }),
+					).pipe(Effect.flip);
+					expect(Date.now() - started).toBeLessThan(10_000);
+					expect(error).toMatchObject({
+						_tag: 'DaemonStartTimeout',
+						exitCode: 7,
+					});
+					const fs = yield* FileSystem.FileSystem;
+					const log = yield* fs.readFileString(world.config.paths.logFile);
+					expect(log.match(/spawned/g)).toHaveLength(3);
+				}),
+			),
+		timeout,
+	);
+
+	it.live(
+		'keeps waiting while another process holds daemon.lock, even if its own children exit',
+		() =>
+			scenario((world) =>
+				Effect.gen(function* () {
+					const client = yield* world.client({
+						build: buildA,
+						command: ['/bin/sh', '-c', 'echo spawned'],
+						startTimeout: '2 seconds',
+					});
+					const fs = yield* FileSystem.FileSystem;
+					yield* fs.makeDirectory(world.config.paths.runtimeDir, {
+						recursive: true,
+					});
+					const lock = yield* tryLock(world.config.paths.daemonLockPath);
+					const started = Date.now();
+					const error = yield* Effect.scoped(
+						client.connect({ ifNotRunning: onDemand }),
+					).pipe(Effect.flip, Effect.ensuring(releaseLock(lock)));
+					expect(Date.now() - started).toBeGreaterThanOrEqual(1_900);
+					expect(error._tag).toBe('DaemonStartTimeout');
+					expect(error).not.toHaveProperty('exitCode');
 				}),
 			),
 		timeout,

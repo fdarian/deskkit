@@ -5,6 +5,7 @@ import {
 	Deferred,
 	Effect,
 	type FileSystem,
+	Option,
 	type Path,
 	Schema,
 } from 'effect';
@@ -17,13 +18,20 @@ import {
 } from './errors.ts';
 import { ensureLogDir, ensureRuntimeDir, homeDir } from './paths.ts';
 
+/** How a spawned daemon ended; both are `undefined` when the program never launched. */
+export interface ChildExit {
+	readonly code: number | undefined;
+	readonly signal: string | undefined;
+}
+
 /** A daemon this process started on its own. */
 export interface SpawnedDaemon {
 	readonly pid: number | undefined;
+	/** `None` while the child runs; set once it has exited or failed to start. */
+	readonly exit: Effect.Effect<Option.Option<ChildExit>>;
 	/**
 	 * True once the child has exited or failed to start. A client waiting for
-	 * the socket to come up uses it to tell "still booting" from "died, spawn
-	 * again".
+	 * the socket to come up uses it to tell "still booting" from "died".
 	 */
 	readonly exited: Effect.Effect<boolean>;
 }
@@ -55,7 +63,7 @@ export const spawnDetached = (
 		const modeJson = yield* Schema.encodeEffect(DaemonMode.jsonCodec)(
 			mode,
 		).pipe(Effect.orDie);
-		const exited = yield* Deferred.make<void>();
+		const exited = yield* Deferred.make<ChildExit>();
 		const logPath = config.paths.logFile;
 		const program = config.command[0];
 		if (program === undefined) {
@@ -94,13 +102,29 @@ export const spawnDetached = (
 			// The child holds its own copy of the fd.
 			(logFd) => Effect.sync(() => closeSync(logFd)),
 		);
-		const markExited = () => Deferred.doneUnsafe(exited, Effect.void);
-		child.once('exit', markExited);
+		const markExited = (result: ChildExit) =>
+			Deferred.doneUnsafe(exited, Effect.succeed(result));
+		child.once('exit', (code, signal) =>
+			markExited({
+				code: code ?? undefined,
+				signal: signal ?? undefined,
+			}),
+		);
 		// An unlaunchable program (ENOENT) is reported here, asynchronously.
-		child.once('error', markExited);
+		child.once('error', () =>
+			markExited({ code: undefined, signal: undefined }),
+		);
 		child.unref();
 		return {
 			pid: child.pid,
+			exit: Deferred.poll(exited).pipe(
+				Effect.flatMap(
+					Option.match({
+						onNone: () => Effect.succeedNone,
+						onSome: (done) => Effect.map(done, Option.some),
+					}),
+				),
+			),
 			exited: Deferred.isDone(exited),
 		} satisfies SpawnedDaemon;
 	});
