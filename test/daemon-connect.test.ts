@@ -5,6 +5,7 @@ import {
 	type Duration,
 	Effect,
 	FileSystem,
+	Layer,
 	Option,
 	type Path,
 	type Scope,
@@ -13,12 +14,13 @@ import { type DaemonOptions, resolveConfig } from '../src/daemon/config.ts';
 import * as DaemonMode from '../src/daemon/DaemonMode.ts';
 import { makeDaemon } from '../src/daemon/instance.ts';
 import {
-	type Launchctl,
+	Launchctl,
 	type LaunchdJob,
 	writePlist,
 } from '../src/daemon/launchd.ts';
 import { shutdownAndWait } from '../src/daemon/lifecycle.ts';
 import { homeDir } from '../src/daemon/paths.ts';
+import { spawnDetached } from '../src/daemon/spawn.ts';
 import { makeFakeLaunchctl } from './support/fake-launchctl.ts';
 
 const fixture = fileURLToPath(
@@ -75,8 +77,10 @@ const makeWorld = (launchctl = makeFakeLaunchctl()) =>
 			paths,
 		});
 
-		const client = (options: ClientOptions) =>
-			makeDaemon(optionsFor(options)).pipe(Effect.provide(launchctl.layer));
+		const client = (
+			options: ClientOptions,
+			layer: Layer.Layer<Launchctl> = launchctl.layer,
+		) => makeDaemon(optionsFor(options)).pipe(Effect.provide(layer));
 
 		const config = yield* resolveConfig(optionsFor({ build: buildA }));
 		yield* Effect.addFinalizer(() =>
@@ -359,6 +363,58 @@ describe('connect with a LaunchAgent installed', () => {
 					);
 					expect(error._tag).toBe('DaemonNotRunning');
 					expect(mutating(world)).toEqual([]);
+				}),
+			),
+		timeout,
+	);
+
+	it.live(
+		'concurrent clients issue at most one kickstart -k against a wedged job',
+		() =>
+			scenario((world) =>
+				Effect.gen(function* () {
+					yield* installPlist(world);
+					world.launchctl.loaded.add(world.config.label);
+					world.launchctl.running.set(world.config.label, 4242);
+					const services = yield* Effect.context<
+						FileSystem.FileSystem | Path.Path
+					>();
+					// A kickstart that starts a real process, as launchd would.
+					const launching = Layer.succeed(
+						Launchctl,
+						Launchctl.of({
+							run: (args) =>
+								Effect.gen(function* () {
+									const inner = yield* Launchctl;
+									const result = yield* inner.run(args);
+									if (args[0] === 'kickstart') {
+										yield* spawnDetached(world.config, onDemand).pipe(
+											Effect.provideContext(services),
+											Effect.orDie,
+										);
+									}
+									return result;
+								}).pipe(Effect.provide(world.launchctl.layer)),
+						}),
+					);
+					const clients = yield* Effect.forEach(Array.from({ length: 5 }), () =>
+						world.client({ build: buildA }, launching),
+					);
+					yield* Effect.forEach(
+						clients,
+						(client) =>
+							Effect.scoped(client.connect({ ifNotRunning: onDemand })),
+						{ concurrency: 'unbounded' },
+					);
+					const pids = yield* Effect.forEach(clients, (client) =>
+						runningOf(client).pipe(Effect.map((running) => running.pid)),
+					);
+					expect(new Set(pids).size).toBe(1);
+					expect(
+						world.launchctl.calls.filter((call) =>
+							call.startsWith('kickstart -k'),
+						),
+					).toHaveLength(1);
 				}),
 			),
 		timeout,

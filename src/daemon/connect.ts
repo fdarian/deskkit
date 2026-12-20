@@ -130,7 +130,7 @@ const awaitUp = <E, R>(
 		);
 	});
 
-const startAndAwait = (
+const startThenAwait = (
 	config: DaemonConfig,
 	scope: Scope.Scope,
 	mode: DaemonMode.OnDemand,
@@ -138,6 +138,40 @@ const startAndAwait = (
 	Effect.gen(function* () {
 		const starter = yield* startDaemon(config, mode);
 		return yield* awaitUp(config, scope, starter, startDaemon(config, mode));
+	});
+
+/**
+ * Starting through launchd happens under `control.lock`, held until the
+ * daemon answers: `kickstart -k` on a job that is merely still booting would
+ * kill it, so a client that lost the race must find the daemon up on its
+ * re-dial rather than kill it. Spawning needs no lock: the daemon's own
+ * `daemon.lock` already makes a duplicate exit.
+ */
+const startAndAwait = (
+	config: DaemonConfig,
+	scope: Scope.Scope,
+	mode: DaemonMode.OnDemand,
+) =>
+	Effect.gen(function* () {
+		if (!(yield* plistInstalled(config.paths.plistPath))) {
+			return yield* startThenAwait(config, scope, mode);
+		}
+		yield* ensureRuntimeDir(config.paths);
+		return yield* Effect.scoped(
+			Effect.gen(function* () {
+				yield* lockScoped(
+					config.paths.controlLockPath,
+					LOCK_RETRY_INTERVAL,
+					controlLockTimeout(config),
+				).pipe(mapLockErrors(config));
+				const current = yield* attemptDial(config, scope).pipe(
+					Effect.asSome,
+					Effect.catchTag('DaemonUnreachable', () => Effect.succeedNone),
+				);
+				if (Option.isSome(current)) return current.value;
+				return yield* startThenAwait(config, scope, mode);
+			}),
+		);
 	});
 
 const requireNewer = (config: DaemonConfig, daemon: Mismatch) =>
