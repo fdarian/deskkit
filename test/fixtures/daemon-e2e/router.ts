@@ -7,12 +7,12 @@ export const makeRouter = (deps: {
 	readonly holdAwake: (ms: number) => void;
 }) => ({
 	whoami: os.handler(() => ({ pid: process.pid, buildId: deps.buildId })),
-	echo: os.input(type<string>()).handler(({ input }) => input),
-	count: os.input(type<number>()).handler(async function* ({ input }) {
-		for (let n = 1; n <= input; n++) yield n;
+	echo: os.input(type<string>()).handler((options) => options.input),
+	count: os.input(type<number>()).handler(async function* (options) {
+		for (let n = 1; n <= options.input; n++) yield n;
 	}),
-	holdAwake: os.input(type<number>()).handler(({ input }) => {
-		deps.holdAwake(input);
+	holdAwake: os.input(type<number>()).handler((options) => {
+		deps.holdAwake(options.input);
 		return process.pid;
 	}),
 });
