@@ -1,0 +1,192 @@
+import { Effect, Option, Ref } from 'effect';
+import type { DaemonConfig } from './config.ts';
+import type * as DaemonMode from './DaemonMode.ts';
+import { SetModeInsideDaemon, UnsupportedPlatform } from './errors.ts';
+import { type HandshakeReply, probe } from './handshake.ts';
+import {
+	inspect,
+	kickstart,
+	type LaunchdJob,
+	installed as plistInstalled,
+	loaded as plistLoaded,
+	plistMatches,
+	reload,
+	uninstall,
+	writePlist,
+} from './launchd.ts';
+import {
+	controlLockTimeout,
+	LOCK_RETRY_INTERVAL,
+	mapLockErrors,
+	sendControlMessage,
+	shutdownAndWait,
+} from './lifecycle.ts';
+import { lockScoped } from './lock.ts';
+import { ensureLogDir, ensureRuntimeDir, homeDir } from './paths.ts';
+import { SetMode } from './protocol.ts';
+import type { ServeState } from './serve.ts';
+import { spawnDetached } from './spawn.ts';
+
+export interface RunningDaemon {
+	readonly pid: number;
+	readonly buildId: string;
+	readonly buildTime: number;
+	readonly mode: DaemonMode.DaemonMode;
+}
+
+export interface DaemonStatus {
+	/** The plist file exists. Always false off macOS. */
+	readonly installed: boolean;
+	/** launchd has the job loaded, running or not. Always false off macOS. */
+	readonly loaded: boolean;
+	/** Something answers on the socket — `Ok` or `Mismatch`, both say who it is. */
+	readonly running: Option.Option<RunningDaemon>;
+}
+
+const runningOf = (reply: HandshakeReply): RunningDaemon => ({
+	pid: reply.pid,
+	buildId: reply.buildId,
+	buildTime: reply.buildTime,
+	mode: reply.mode,
+});
+
+/** Reports; repairing a half-installed job is `setMode`'s business. */
+export const status = (config: DaemonConfig) =>
+	Effect.gen(function* () {
+		const launchd = yield* inspect(config.label, config.paths.plistPath).pipe(
+			Effect.catchTag('UnsupportedPlatform', () =>
+				Effect.succeed({ installed: false, loaded: false }),
+			),
+		);
+		const reply = yield* probe(config);
+		return {
+			installed: launchd.installed,
+			loaded: launchd.loaded,
+			running: Option.map(reply, runningOf),
+		} satisfies DaemonStatus;
+	});
+
+const launchdJob = (config: DaemonConfig) =>
+	Effect.gen(function* () {
+		return {
+			label: config.label,
+			plistPath: config.paths.plistPath,
+			command: config.command,
+			env: config.env,
+			home: yield* homeDir,
+			runtimeDir: config.paths.runtimeDir,
+			logFile: config.paths.logFile,
+			processType: Option.getOrUndefined(config.processType),
+		} satisfies LaunchdJob;
+	});
+
+const requireMacOS = Effect.suspend(() =>
+	process.platform === 'darwin'
+		? Effect.void
+		: Effect.fail(
+				new UnsupportedPlatform({
+					platform: process.platform,
+					operation: 'always-on mode (launchd)',
+				}),
+			),
+);
+
+export interface ApplyModeOptions {
+	/**
+	 * Replace the running daemon even when it is already AlwaysOn under an
+	 * identical plist — for a client that replaces a daemon of another build
+	 * which runs from the same command line.
+	 */
+	readonly restart?: boolean;
+}
+
+/** Hands the AlwaysOn plist to launchd: write first, then stop what runs, then (re)load. */
+const installAlwaysOn = (config: DaemonConfig, job: LaunchdJob) =>
+	Effect.gen(function* () {
+		yield* ensureLogDir(config.paths);
+		yield* writePlist(job);
+		yield* shutdownAndWait(config);
+		yield* reload(job.label, job.plistPath);
+	});
+
+const toAlwaysOn = (config: DaemonConfig, options: ApplyModeOptions) =>
+	Effect.gen(function* () {
+		yield* requireMacOS;
+		const job = yield* launchdJob(config);
+		const incumbent = yield* probe(config);
+		const alreadyAlwaysOn =
+			Option.isSome(incumbent) && incumbent.value.mode._tag === 'AlwaysOn';
+		if (options.restart !== true && (yield* plistMatches(job))) {
+			if (alreadyAlwaysOn) return;
+			if (Option.isNone(incumbent)) {
+				// The job is current; only launchd has to start it.
+				if (yield* plistLoaded(job.label)) {
+					yield* kickstart(job.label, { kill: true });
+				} else {
+					yield* reload(job.label, job.plistPath);
+				}
+				return;
+			}
+		}
+		yield* installAlwaysOn(config, job);
+	});
+
+const toOnDemand = (config: DaemonConfig, target: DaemonMode.OnDemand) =>
+	Effect.gen(function* () {
+		const job = yield* launchdJob(config);
+		const managed =
+			(yield* plistInstalled(job.plistPath)) || (yield* plistLoaded(job.label));
+		const before = yield* probe(config);
+		if (managed) {
+			// bootout stops the job, so a daemon of its own that is still
+			// answering afterwards is not launchd's.
+			yield* uninstall(job.label, job.plistPath);
+		} else if (Option.isNone(before)) {
+			// Nothing is running or installed: the timeout applies through the
+			// next `connect`'s `ifNotRunning`.
+			return;
+		}
+		const after = yield* probe(config);
+		if (Option.isSome(after) && after.value.mode._tag === 'OnDemand') {
+			yield* sendControlMessage(config, new SetMode({ mode: target }));
+			return;
+		}
+		if (Option.isSome(after)) yield* shutdownAndWait(config);
+		if (Option.isSome(before)) yield* spawnDetached(config, target);
+	});
+
+/**
+ * The mode transitions, on the assumption that the caller holds
+ * `control.lock` — `setMode` takes it; a `connect` replacing a daemon of
+ * another build already has it and calls this directly.
+ */
+export const applyMode = (
+	config: DaemonConfig,
+	target: DaemonMode.DaemonMode,
+	options: ApplyModeOptions = {},
+) =>
+	target._tag === 'AlwaysOn'
+		? toAlwaysOn(config, options)
+		: toOnDemand(config, target);
+
+/**
+ * Client-only; drops the connections of a daemon that has to be restarted for
+ * the change (any AlwaysOn⇄OnDemand switch) and interrupts its `keepAwake`
+ * work after `shutdownGrace`.
+ */
+export const setMode = (
+	config: DaemonConfig,
+	state: ServeState,
+	target: DaemonMode.DaemonMode,
+) =>
+	Effect.gen(function* () {
+		if (yield* Ref.get(state.serving)) return yield* new SetModeInsideDaemon();
+		if (target._tag === 'AlwaysOn') yield* requireMacOS;
+		yield* ensureRuntimeDir(config.paths);
+		yield* lockScoped(
+			config.paths.controlLockPath,
+			LOCK_RETRY_INTERVAL,
+			controlLockTimeout(config),
+		).pipe(mapLockErrors(config));
+		yield* applyMode(config, target);
+	}).pipe(Effect.scoped);
