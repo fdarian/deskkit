@@ -75,8 +75,8 @@ export class LockFileError extends Schema.TaggedError<LockFileError>()(
 
 /**
  * An acquired `flock`. It lives exactly as long as `fd` stays open: a daemon
- * keeps it for its whole life and never calls `releaseLock`; a short-lived
- * holder goes through `lockScoped`.
+ * holds it for its whole life and `serve` releases it through a finalizer once
+ * it returns; a short-lived holder goes through `lockScoped`.
  */
 export interface HeldLock {
 	readonly path: string;
@@ -126,8 +126,9 @@ export const tryLock = (
 	});
 
 /**
- * Closes the lock's fd, which is what releases a `flock`. Only for locks
- * that must not outlive a scope — see `lockScoped`.
+ * Closes the lock's fd, which is what releases a `flock`. `lockScoped` and
+ * `serve`'s finalizer call it when their scope closes; a daemon must not
+ * release `daemon.lock` any earlier than that.
  */
 export const releaseLock = (lock: HeldLock): Effect.Effect<void> =>
 	Effect.sync(() => closeSync(lock.fd));
