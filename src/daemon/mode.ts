@@ -155,6 +155,13 @@ const toOnDemand = (config: DaemonConfig, target: DaemonMode.OnDemand) =>
 		const managed = yield* launchdManages(config);
 		const before = yield* probe(config);
 		if (managed) {
+			// bootout SIGTERMs the job, which would skip `shutdownGrace` for its
+			// `keepAwake` work; a clean exit 0 also keeps `KeepAlive` from
+			// restarting it before the bootout lands. Only an AlwaysOn daemon
+			// can be launchd's, so an on-demand one is left to be retuned.
+			if (Option.isSome(before) && before.value.mode._tag === 'AlwaysOn') {
+				yield* shutdownAndWait(config);
+			}
 			// bootout stops the job, so a daemon of its own that is still
 			// answering afterwards is not launchd's.
 			yield* uninstall(job.label, job.plistPath);

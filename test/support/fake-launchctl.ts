@@ -10,6 +10,11 @@ export interface FakeLaunchctlOptions {
 	readonly unloadLag?: number;
 	/** What `bootout` of a job that isn't loaded exits with; real launchd has used both. */
 	readonly bootoutMissingExitCode?: 3 | 113;
+	/**
+	 * Runs when `bootout` takes a loaded job down, where real launchd would
+	 * SIGTERM its process: a test stops the daemon it stands in for here.
+	 */
+	readonly onBootout?: (label: string) => Effect.Effect<void>;
 }
 
 /**
@@ -63,7 +68,9 @@ export const makeFakeLaunchctl = (options?: FakeLaunchctlOptions) => {
 				if (options?.unloadLag !== undefined) {
 					unloading.set(label, options.unloadLag);
 				}
-				return result(0);
+				return (options?.onBootout?.(label) ?? Effect.void).pipe(
+					Effect.andThen(result(0)),
+				);
 			}
 			case 'bootstrap': {
 				const plistPath = rest[1] ?? '';

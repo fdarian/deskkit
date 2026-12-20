@@ -10,6 +10,7 @@ import {
 	Layer,
 	Option,
 	type Path,
+	Ref,
 	Schedule,
 	type Scope,
 	SubscriptionRef,
@@ -86,6 +87,7 @@ interface HarnessOptions {
 	readonly startTimeout?: Duration.Input;
 	readonly shutdownGrace?: Duration.Input;
 	readonly loaded?: ReadonlyArray<string>;
+	readonly onBootout?: (label: string) => Effect.Effect<void>;
 }
 
 /**
@@ -119,7 +121,10 @@ const makeHarness = (options: HarnessOptions = {}) =>
 			shutdownGrace: options.shutdownGrace ?? '2 seconds',
 			paths,
 		});
-		const fake = makeFakeLaunchctl({ loaded: options.loaded });
+		const fake = makeFakeLaunchctl({
+			loaded: options.loaded,
+			onBootout: options.onBootout,
+		});
 		const state = yield* makeServeState;
 		yield* Effect.addFinalizer(() =>
 			shutdownAndWait(config).pipe(Effect.ignore),
@@ -482,6 +487,46 @@ describe('setMode to AlwaysOn', () => {
 
 describe('setMode to OnDemand', () => {
 	const target = DaemonMode.onDemand('7 seconds');
+
+	it.live(
+		'lets an AlwaysOn daemon finish its keepAwake work before the job is booted out',
+		() =>
+			Effect.gen(function* () {
+				const daemonFiber = yield* Ref.make<
+					Option.Option<Fiber.Fiber<unknown, unknown>>
+				>(Option.none());
+				const finishedJob = yield* Ref.make(false);
+				const finishedAtBootout = yield* Ref.make(false);
+				// launchd SIGTERMs the daemon's process on bootout.
+				const onBootout = () =>
+					Effect.gen(function* () {
+						yield* Ref.set(finishedAtBootout, yield* Ref.get(finishedJob));
+						const fiber = yield* Ref.get(daemonFiber);
+						if (Option.isSome(fiber)) yield* Fiber.interrupt(fiber.value);
+					});
+				yield* scenario({ onBootout }, (harness) =>
+					Effect.gen(function* () {
+						yield* installPlist(harness);
+						const daemon = yield* startDaemon(harness, alwaysOn);
+						yield* Ref.set(daemonFiber, Option.some(daemon.fiber));
+						yield* Effect.forkChild(
+							Effect.sleep('400 millis').pipe(
+								Effect.andThen(Ref.set(finishedJob, true)),
+								keepAwake(daemon.state),
+							),
+						);
+						yield* eventually(
+							SubscriptionRef.get(daemon.state.holds).pipe(
+								Effect.map((holds) => holds === 1),
+							),
+						);
+						yield* setMode(harness.config, harness.state, target);
+						expect(yield* Ref.get(finishedAtBootout)).toBe(true);
+					}),
+				);
+			}),
+		timeout,
+	);
 
 	it.live(
 		'uninstalls an AlwaysOn job that is not running without starting anything',

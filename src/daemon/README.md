@@ -176,7 +176,7 @@ awake.
 |---|---|
 | `AlwaysOn` | Writes the plist, stops any running daemon, then loads the job into launchd. A daemon already AlwaysOn under an identical plist is left alone. macOS only — elsewhere `UnsupportedPlatform`. |
 | `OnDemand`, on-demand daemon running | Sends the new timeout to the running daemon. Same pid, no dropped clients, and the idle clock restarts under the new timeout. |
-| `OnDemand`, from AlwaysOn | Unloads the job and deletes the plist; if a daemon was running, starts a fresh unmanaged on-demand one with the new timeout. |
+| `OnDemand`, from AlwaysOn | Shuts a running daemon down first (`Shutdown`, so `keepAwake` work gets `shutdownGrace`), then unloads the job and deletes the plist; if a daemon was running, starts a fresh unmanaged on-demand one with the new timeout. |
 | `OnDemand`, nothing running or installed | Does nothing. The timeout reaches the daemon through the next `connect`'s `ifNotRunning`. |
 
 **Switching between AlwaysOn and OnDemand restarts the daemon.** That drops every connected client
