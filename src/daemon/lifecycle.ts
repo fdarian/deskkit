@@ -10,7 +10,6 @@ import {
 	LOCK_RETRY_INTERVAL,
 	type LockFileError,
 	type LockTimeout,
-	lockWithRetry,
 	releaseLock,
 	tryLock,
 } from './lock.ts';
@@ -45,11 +44,6 @@ export const mapControlLockErrors = mapLockErrors(
 	(timeout) => new ControlLockTimeout({ timeout }),
 );
 
-/** For waiting on `daemon.lock` to be released by a daemon that is exiting. */
-export const mapDaemonExitLockErrors = mapLockErrors(
-	(timeout) => new DaemonStopTimeout({ timeout }),
-);
-
 /** For a one-shot `tryLock`, which can't time out. */
 export const mapLockFileErrors = <A, R>(
 	effect: Effect.Effect<A, LockFileError, R>,
@@ -79,21 +73,6 @@ export const sendControlMessage = (
 		Effect.as(true),
 		Effect.catchTag('DaemonUnreachable', () => Effect.succeed(false)),
 		Effect.scoped,
-	);
-
-/**
- * Waits for `daemon.lock` to be free — the daemon holds it for its whole
- * life, so free means gone. The lock is dropped again immediately: it is only
- * a probe, and whoever starts the next daemon takes it for real.
- */
-export const waitForDaemonGone = (config: DaemonConfig) =>
-	lockWithRetry(
-		config.paths.daemonLockPath,
-		LOCK_RETRY_INTERVAL,
-		daemonExitTimeout(config),
-	).pipe(
-		mapDaemonExitLockErrors,
-		Effect.flatMap((lock) => releaseLock(lock)),
 	);
 
 /**

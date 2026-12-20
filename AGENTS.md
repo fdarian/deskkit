@@ -103,13 +103,13 @@ their own subpaths.
   - `connect.ts`, `spawn.ts`, `lifecycle.ts` — the client: dial, start when `ifNotRunning` says to
     (`spawnDetached`, or launchd `kickstart` when a plist is installed), and the one-per-`connect`
     version replacement. `lifecycle.ts` holds what `connect` and `setMode` share
-    (`shutdownAndWait` — re-sends `Shutdown` on every lock-poll tick, since a daemon that holds `daemon.lock` but hasn't bound its socket yet misses the first one — `controlLockTimeout`, and the lock-error mappers: waiting on `control.lock` times out as
+    (`shutdownAndWait` — sends `Shutdown` best-effort (a failed send is only logged, so a daemon that never answers ends in `DaemonStopTimeout`) and re-sends on every lock-poll tick, since a daemon that holds `daemon.lock` but hasn't bound its socket yet misses the first one — `controlLockTimeout`, and the lock-error mappers: waiting on `control.lock` times out as
     `ControlLockTimeout`, waiting on `daemon.lock` as `DaemonStopTimeout`, each carrying the real duration;
     `DaemonStartTimeout` is only the start/dial wait).
     `awaitUp` respawns a child that exited with no socket up, but stops at the third such exit and fails
     with `DaemonStartTimeout` (last `exitCode`/`signal`) — only if `daemon.lock` is free: a child that
     exited 0 because it lost the lock race to a still-booting daemon must not count against that daemon.
-    Every wait for an old daemon to be gone (`waitForDaemonGone`, `serve`'s post-displace lock wait) is
+    Every wait for an old daemon to be gone (`shutdownAndWait`, `serve`'s post-displace lock wait) is
     bounded by `daemonExitTimeout` in `config.ts` — `shutdownGrace` + the 5s interrupted-work unwind +
     `startTimeout` — not `startTimeout` alone, since a draining daemon keeps `daemon.lock` that long.
     `controlLockTimeout` is that plus another `startTimeout` (it wraps a full replace).
