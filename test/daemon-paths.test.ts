@@ -280,6 +280,26 @@ describe('ensureRuntimeDir', () => {
 		}).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
 	);
 
+	it.effect.skipIf(uid === 0)(
+		'fails with DaemonFileError when the directory cannot be inspected',
+		() =>
+			Effect.gen(function* () {
+				const fs = yield* FileSystem.FileSystem;
+				const temp = yield* makeTempPaths;
+				yield* fs.makeDirectory(temp.paths.runtimeDir, { recursive: true });
+				const parent = `${temp.root}/nested`;
+				yield* fs.chmod(parent, 0o000);
+				const error = yield* ensureRuntimeDir(temp.paths).pipe(
+					Effect.ensuring(fs.chmod(parent, 0o700).pipe(Effect.ignore)),
+					Effect.flip,
+				);
+				expect(error).toMatchObject({
+					_tag: 'DaemonFileError',
+					operation: 'inspect runtime dir',
+				});
+			}).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+	);
+
 	it.effect('creates the log file directory', () =>
 		Effect.gen(function* () {
 			const temp = yield* makeTempPaths;

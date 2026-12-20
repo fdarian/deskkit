@@ -163,8 +163,11 @@ export const ensureRuntimeDir = (paths: DaemonPaths) =>
 		const existed = Option.isSome(
 			yield* fs.lstat(dir).pipe(
 				Effect.map(Option.some),
-				// Anything but "absent" resurfaces from the checks below.
-				Effect.catch(() => Effect.succeedNone),
+				Effect.catchIf(
+					(error) => error.reason._tag === 'NotFound',
+					() => Effect.succeedNone,
+				),
+				Effect.mapError(fileError(dir, 'inspect runtime dir')),
 			),
 		);
 		yield* fs
