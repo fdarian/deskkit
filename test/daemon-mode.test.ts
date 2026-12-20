@@ -16,6 +16,7 @@ import {
 } from 'effect';
 import { resolveConfig } from '../src/daemon/config.ts';
 import * as DaemonMode from '../src/daemon/DaemonMode.ts';
+import { UnsupportedPlatform } from '../src/daemon/errors.ts';
 import { probe } from '../src/daemon/handshake.ts';
 import {
 	Launchctl,
@@ -569,6 +570,39 @@ describe('setMode to OnDemand', () => {
 					yield* Fiber.join(daemon.fiber);
 					yield* eventually(probeMode(harness).pipe(Effect.map(Option.isSome)));
 					expect(yield* probeMode(harness)).toEqual(Option.some(target));
+				}),
+			),
+		timeout,
+	);
+
+	it.live(
+		"swaps a live daemon's timeout without launchd, as on a platform that has none",
+		() =>
+			scenario({}, (harness) =>
+				Effect.gen(function* () {
+					const daemon = yield* startDaemon(
+						harness,
+						DaemonMode.onDemand('1 minute'),
+					);
+					const unsupported = Layer.succeed(
+						Launchctl,
+						Launchctl.of({
+							run: () =>
+								Effect.fail(
+									new UnsupportedPlatform({
+										platform: 'linux',
+										operation: 'launchctl',
+									}),
+								),
+						}),
+					);
+					const pid = yield* probePid(harness);
+					yield* setMode(harness.config, harness.state, target).pipe(
+						Effect.provide(unsupported),
+					);
+					expect(yield* probeMode(harness)).toEqual(Option.some(target));
+					expect(yield* probePid(harness)).toEqual(pid);
+					expect(daemon.fiber.pollUnsafe()).toBeUndefined();
 				}),
 			),
 		timeout,

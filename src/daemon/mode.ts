@@ -7,7 +7,6 @@ import {
 	inspect,
 	kickstart,
 	type LaunchdJob,
-	installed as plistInstalled,
 	loaded as plistLoaded,
 	plistMatches,
 	reload,
@@ -50,14 +49,18 @@ const runningOf = (reply: HandshakeReply): RunningDaemon => ({
 	mode: reply.mode,
 });
 
+/** Off macOS nothing is ever installed, so there is nothing to ask launchd. */
+const inspectIfSupported = (config: DaemonConfig) =>
+	inspect(config.label, config.paths.plistPath).pipe(
+		Effect.catchTag('UnsupportedPlatform', () =>
+			Effect.succeed({ installed: false, loaded: false }),
+		),
+	);
+
 /** Reports; repairing a half-installed job is `setMode`'s business. */
 export const status = (config: DaemonConfig) =>
 	Effect.gen(function* () {
-		const launchd = yield* inspect(config.label, config.paths.plistPath).pipe(
-			Effect.catchTag('UnsupportedPlatform', () =>
-				Effect.succeed({ installed: false, loaded: false }),
-			),
-		);
+		const launchd = yield* inspectIfSupported(config);
 		const reply = yield* probe(config);
 		return {
 			installed: launchd.installed,
@@ -134,8 +137,8 @@ const toAlwaysOn = (config: DaemonConfig, options: ApplyModeOptions) =>
 const toOnDemand = (config: DaemonConfig, target: DaemonMode.OnDemand) =>
 	Effect.gen(function* () {
 		const job = yield* launchdJob(config);
-		const managed =
-			(yield* plistInstalled(job.plistPath)) || (yield* plistLoaded(job.label));
+		const launchd = yield* inspectIfSupported(config);
+		const managed = launchd.installed || launchd.loaded;
 		const before = yield* probe(config);
 		if (managed) {
 			// bootout stops the job, so a daemon of its own that is still
