@@ -74,7 +74,8 @@ export class FrameMalformed extends Schema.TaggedError<FrameMalformed>()(
 
 export type FrameError = FrameTooLarge | FrameMalformed;
 
-const utf8Decoder = new TextDecoder('utf-8', { fatal: true });
+// `ignoreBOM` keeps a leading U+FEFF in the output; by default the decoder drops it, corrupting app text.
+const utf8Decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 const utf8Encoder = new TextEncoder();
 
 const decodePayload = (

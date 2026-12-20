@@ -150,6 +150,14 @@ describe('frame decoder', () => {
 		}),
 	);
 
+	it.effect('keeps a leading byte-order mark in text frames', () =>
+		Effect.gen(function* () {
+			const bytes = yield* encodeFrame({ kind: 'text', data: '\uFEFFhi' });
+			const decoded = yield* makeFrameDecoder().push(bytes);
+			expect(decoded).toEqual([{ kind: 'text', data: '\uFEFFhi' }]);
+		}),
+	);
+
 	it.effect('decodes many frames from one chunk', () =>
 		Effect.gen(function* () {
 			const decoder = makeFrameDecoder();
