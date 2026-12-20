@@ -30,6 +30,7 @@ describe('resolvePaths', () => {
 			});
 			expect(paths).toEqual({
 				runtimeDir: '/Users/me/Library/Application Support/demo/run',
+				runtimeDirOverridden: false,
 				socketPath:
 					'/Users/me/Library/Application Support/demo/run/daemon.sock',
 				daemonLockPath:
@@ -90,6 +91,7 @@ describe('resolvePaths', () => {
 			});
 			expect(paths).toEqual({
 				runtimeDir: '/r',
+				runtimeDirOverridden: true,
 				socketPath: '/r/daemon.sock',
 				daemonLockPath: '/r/daemon.lock',
 				controlLockPath: '/r/control.lock',
@@ -169,6 +171,7 @@ describe('ensureRuntimeDir', () => {
 			root,
 			paths: {
 				runtimeDir: `${root}/nested/run`,
+				runtimeDirOverridden: false,
 				socketPath: `${root}/nested/run/daemon.sock`,
 				daemonLockPath: `${root}/nested/run/daemon.lock`,
 				controlLockPath: `${root}/nested/run/control.lock`,
@@ -198,6 +201,45 @@ describe('ensureRuntimeDir', () => {
 				yield* ensureRuntimeDir(temp.paths);
 				expect(mode(temp.paths.runtimeDir)).toBe(0o700);
 			}).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+	);
+
+	it.effect(
+		'leaves an existing caller-supplied directory with its own permissions',
+		() =>
+			Effect.gen(function* () {
+				const fs = yield* FileSystem.FileSystem;
+				const temp = yield* makeTempPaths;
+				const paths = { ...temp.paths, runtimeDirOverridden: true };
+				yield* fs.makeDirectory(paths.runtimeDir, { recursive: true });
+				yield* fs.chmod(paths.runtimeDir, 0o755);
+				yield* ensureRuntimeDir(paths);
+				expect(mode(paths.runtimeDir)).toBe(0o755);
+			}).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+	);
+
+	it.effect('creates a missing caller-supplied directory 0700', () =>
+		Effect.gen(function* () {
+			const temp = yield* makeTempPaths;
+			const paths = { ...temp.paths, runtimeDirOverridden: true };
+			yield* ensureRuntimeDir(paths);
+			expect(mode(paths.runtimeDir)).toBe(0o700);
+		}).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+	);
+
+	it.effect('still refuses a caller-supplied symlink', () =>
+		Effect.gen(function* () {
+			const fs = yield* FileSystem.FileSystem;
+			const temp = yield* makeTempPaths;
+			const target = `${temp.root}/victim`;
+			mkdirSync(target, { mode: 0o700 });
+			yield* fs.makeDirectory(`${temp.root}/nested`, { recursive: true });
+			symlinkSync(target, temp.paths.runtimeDir);
+			const error = yield* ensureRuntimeDir({
+				...temp.paths,
+				runtimeDirOverridden: true,
+			}).pipe(Effect.flip);
+			expect(error._tag).toBe('UnsafeRuntimeDir');
+		}).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
 	);
 
 	it.effect('refuses a path that is not a directory', () =>

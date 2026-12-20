@@ -11,6 +11,8 @@ export const SOCKET_PATH_LIMIT = 103;
 
 export interface DaemonPaths {
 	readonly runtimeDir: string;
+	/** The caller supplied `runtimeDir`; `ensureRuntimeDir` then leaves an existing directory's permissions alone. */
+	readonly runtimeDirOverridden: boolean;
 	readonly socketPath: string;
 	/** Held by the daemon for its whole life. */
 	readonly daemonLockPath: string;
@@ -132,6 +134,7 @@ export const resolvePaths = (options: ResolvePathsOptions) =>
 
 		return {
 			runtimeDir,
+			runtimeDirOverridden: overrides?.runtimeDir !== undefined,
 			socketPath,
 			daemonLockPath: path.join(runtimeDir, 'daemon.lock'),
 			controlLockPath: path.join(runtimeDir, 'control.lock'),
@@ -149,12 +152,21 @@ const fileError = (path: string, operation: string) => (cause: unknown) =>
  * reachable by other users even though `Bun.listen` creates it 0755. A
  * directory owned by someone else, or a symlink, fails rather than being
  * taken over — that is the `/tmp/<name>-<uid>` squatting case — and one of ours with
- * looser permissions is tightened.
+ * looser permissions is tightened. The exception is a caller-supplied
+ * `runtimeDir` that already exists: it may be shared on purpose (a project
+ * directory, say), so it stays as it is, though still owner- and symlink-checked.
  */
 export const ensureRuntimeDir = (paths: DaemonPaths) =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem;
 		const dir = paths.runtimeDir;
+		const existed = Option.isSome(
+			yield* fs.lstat(dir).pipe(
+				Effect.map(Option.some),
+				// Anything but "absent" resurfaces from the checks below.
+				Effect.catch(() => Effect.succeedNone),
+			),
+		);
 		yield* fs
 			.makeDirectory(dir, { recursive: true, mode: 0o700 })
 			.pipe(Effect.mapError(fileError(dir, 'create runtime dir')));
@@ -182,7 +194,8 @@ export const ensureRuntimeDir = (paths: DaemonPaths) =>
 				reason: `owned by uid ${info.uid.value}, not ${uid}`,
 			});
 		}
-		if ((info.mode & 0o777) !== 0o700) {
+		const mayChangeMode = !paths.runtimeDirOverridden || !existed;
+		if (mayChangeMode && (info.mode & 0o777) !== 0o700) {
 			yield* fs
 				.chmod(dir, 0o700)
 				.pipe(Effect.mapError(fileError(dir, 'chmod runtime dir')));
