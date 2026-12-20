@@ -29,3 +29,6 @@ export const alwaysOn = new AlwaysOn();
  * `Duration`.
  */
 export const jsonCodec = Schema.fromJsonString(Schema.toCodecJson(schema));
+
+/** The env var the daemon process reads its mode from, set by whoever starts it. */
+export const envVar = 'DESKKIT_DAEMON_MODE';
