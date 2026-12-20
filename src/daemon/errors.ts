@@ -104,3 +104,9 @@ export class DaemonFileError extends Schema.TaggedError<DaemonFileError>()(
 	'DaemonFileError',
 	{ path: Schema.String, operation: Schema.String, cause: Schema.Defect() },
 ) {}
+
+/** A launchd job value (`key` names it, e.g. `command[1]` or `env.PATH`) holds a character XML 1.0 cannot carry, so no plist can be written for it. */
+export class InvalidLaunchdValue extends Schema.TaggedError<InvalidLaunchdValue>()(
+	'InvalidLaunchdValue',
+	{ key: Schema.String, codePoint: Schema.Number },
+) {}

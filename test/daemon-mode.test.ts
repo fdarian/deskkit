@@ -431,6 +431,30 @@ describe('setMode to AlwaysOn', () => {
 	);
 
 	it.live.skipIf(!onDarwin)(
+		'rejects an unrepresentable job before writing or stopping anything',
+		() =>
+			scenario({ command: [process.execPath, 'serve\u0001'] }, (harness) =>
+				Effect.gen(function* () {
+					yield* startDaemon(harness, DaemonMode.onDemand('1 minute'));
+					const pidBefore = yield* probePid(harness);
+					const error = yield* setMode(
+						harness.config,
+						harness.state,
+						alwaysOn,
+					).pipe(Effect.flip);
+					expect(error).toMatchObject({
+						_tag: 'InvalidLaunchdValue',
+						key: 'command[1]',
+					});
+					expect(yield* exists(harness.config.paths.plistPath)).toBe(false);
+					expect(verbs(harness)).toEqual([]);
+					expect(yield* probePid(harness)).toEqual(pidBefore);
+				}),
+			),
+		timeout,
+	);
+
+	it.live.skipIf(!onDarwin)(
 		'leaves a current plist and a running AlwaysOn daemon alone',
 		() =>
 			scenario({}, (harness) =>

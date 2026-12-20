@@ -13,6 +13,7 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process';
 import * as DaemonMode from './DaemonMode.ts';
 import {
 	DaemonFileError,
+	InvalidLaunchdValue,
 	LaunchctlError,
 	UnsupportedPlatform,
 } from './errors.ts';
@@ -268,6 +269,52 @@ export interface LaunchdJob {
 	readonly processType?: string | undefined;
 }
 
+/** XML 1.0 `Char`: tab, LF, CR, and everything from U+0020 up except the surrogate block, U+FFFE and U+FFFF. */
+const isXmlChar = (codePoint: number) =>
+	codePoint === 0x9 ||
+	codePoint === 0xa ||
+	codePoint === 0xd ||
+	(codePoint >= 0x20 && codePoint <= 0xd7ff) ||
+	(codePoint >= 0xe000 && codePoint <= 0xfffd) ||
+	(codePoint >= 0x10000 && codePoint <= 0x10ffff);
+
+/**
+ * Every string `renderPlist` embeds, keyed for the error message. A character
+ * XML 1.0 forbids can't be escaped (`&#1;` is just as invalid), so launchd
+ * would reject the plist — after `setMode` had already shut the daemon down.
+ * Lone surrogates show up as code points in the surrogate block when iterated.
+ */
+export const validateJob = (job: LaunchdJob) =>
+	Effect.gen(function* () {
+		const entries: ReadonlyArray<readonly [string, string]> = [
+			['label', job.label],
+			...job.command.map(
+				(argument, index) => [`command[${index}]`, argument] as const,
+			),
+			...Object.entries(job.env).flatMap(([key, value]) => [
+				[`env key ${key}`, key] as const,
+				[`env.${key}`, value] as const,
+			]),
+			['home', job.home],
+			['runtimeDir', job.runtimeDir],
+			['logFile', job.logFile],
+			...(job.processType === undefined
+				? []
+				: [['processType', job.processType] as const]),
+		];
+		for (const [key, value] of entries) {
+			for (const character of value) {
+				const codePoint = character.codePointAt(0);
+				if (codePoint === undefined || !isXmlChar(codePoint)) {
+					return yield* new InvalidLaunchdValue({
+						key,
+						codePoint: codePoint ?? 0,
+					});
+				}
+			}
+		}
+	});
+
 const escapeXml = (value: string) =>
 	value
 		.replaceAll('&', '&amp;')
@@ -344,7 +391,7 @@ export const renderPlist = (job: LaunchdJob) => {
  * `makeTempFile` creates its file inside a directory of its own, which
  * `rename` would leave behind.
  */
-export const writePlist = (job: LaunchdJob) =>
+const writePlistFile = (job: LaunchdJob) =>
 	Effect.scoped(
 		Effect.gen(function* () {
 			const fs = yield* FileSystem.FileSystem;
@@ -370,6 +417,10 @@ export const writePlist = (job: LaunchdJob) =>
 				}),
 		),
 	);
+
+/** Refuses a job `renderPlist` can't express as valid XML before touching the file. */
+export const writePlist = (job: LaunchdJob) =>
+	Effect.andThen(validateJob(job), writePlistFile(job));
 
 /** Whether the file on disk is byte-identical to what `job` renders now. */
 export const plistMatches = (job: LaunchdJob) =>

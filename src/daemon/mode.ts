@@ -12,6 +12,7 @@ import {
 	plistMatches,
 	reload,
 	uninstall,
+	validateJob,
 	writePlist,
 } from './launchd.ts';
 import {
@@ -132,6 +133,7 @@ const toAlwaysOn = (config: DaemonConfig, options: ApplyModeOptions) =>
 		yield* requireMacOS;
 		yield* ensureLogDir(config.paths);
 		const job = yield* launchdJob(config);
+		yield* validateJob(job);
 		const incumbent = yield* probe(config);
 		const alreadyAlwaysOn =
 			Option.isSome(incumbent) && incumbent.value.mode._tag === 'AlwaysOn';

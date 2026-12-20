@@ -10,6 +10,7 @@ export {
 	DaemonStartTimeout,
 	DaemonStopTimeout,
 	HandshakeError,
+	InvalidLaunchdValue,
 	LaunchctlError,
 	SetModeInsideDaemon,
 	SocketPathTooLong,

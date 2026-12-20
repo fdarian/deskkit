@@ -200,7 +200,7 @@ differently from an AlwaysOn one. Its environment is exactly `env`, plus `HOME` 
 client) and `DESKKIT_DAEMON_MODE` (both override a same-named key in `env`). **A daemon that
 shells out needs `PATH` in `env`** — there's none to inherit.
 
-`env` is written into the LaunchAgent plist, so the plist is created `0600` (launchd only requires that it not be
+`env` is written into the LaunchAgent plist (which can't hold a NUL or other XML-forbidden characters — see `InvalidLaunchdValue`), so the plist is created `0600` (launchd only requires that it not be
 group- or world-writable); a secret in `env` isn't readable by other users.
 
 The working directory is the runtime dir in both modes. stdout and stderr are appended to the log
@@ -272,6 +272,7 @@ All are `Schema.TaggedError`s exported from `deskkit/daemon`.
 | `ControlLockTimeout` | `control.lock` stayed held for that plus another `startTimeout`; carries that `timeout`. |
 | `DaemonBuildMismatch` | See [Versions](#versions). |
 | `HandshakeError` | A peer answered the handshake wrongly or took over 5 seconds. |
+| `InvalidLaunchdValue` | `setMode(alwaysOn)` found a character XML 1.0 can't carry (a control character other than tab/LF/CR, U+FFFE/U+FFFF, a lone surrogate) in the label, `command`, `env`, `processType` or a path; names the offending key (`command[1]`, `env.TOKEN`) and the code point. Raised before the plist is written or any daemon is stopped. |
 | `LaunchctlError` | `launchctl` failed to run or exited unexpectedly. |
 | `UnsupportedPlatform` | AlwaysOn off macOS, or a platform the paths can't be resolved for. |
 | `SocketPathTooLong` | See [define the daemon](#define-the-daemon). |

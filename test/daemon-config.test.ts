@@ -37,7 +37,9 @@ describe('resolveConfig durations', () => {
 			it.effect(`dies on a ${label} ${name}`, () =>
 				Effect.gen(function* () {
 					const messages = yield* defectOf({ [name]: value });
-					expect(messages).toEqual([`${name} must be a positive, finite duration`]);
+					expect(messages).toEqual([
+						`${name} must be a positive, finite duration`,
+					]);
 				}),
 			);
 		}

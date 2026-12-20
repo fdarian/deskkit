@@ -24,6 +24,7 @@ import {
 	reload,
 	renderPlist,
 	uninstall,
+	validateJob,
 	writePlist,
 } from '../src/daemon/launchd.ts';
 import { makeFakeLaunchctl } from './support/fake-launchctl.ts';
@@ -174,6 +175,83 @@ describe('renderPlist', () => {
 			'\t<key>ProcessType</key>\n\t<string>Background</string>\n',
 		);
 	});
+});
+
+describe('validateJob', () => {
+	const jobWith = (overrides: Partial<LaunchdJob>) =>
+		makeJob.pipe(
+			Effect.map((job) => ({ ...job, ...overrides })),
+			Effect.scoped,
+			Effect.provide(BunServices.layer),
+		);
+
+	const rejects = (overrides: Partial<LaunchdJob>) =>
+		jobWith(overrides).pipe(
+			Effect.flatMap((job) => Effect.flip(validateJob(job))),
+		);
+
+	it.effect('accepts tab, LF, CR and astral characters', () =>
+		Effect.gen(function* () {
+			const job = yield* jobWith({
+				command: ['/bin/x', 'a\tb\nc\rd 😀 é'],
+				env: { K: 'v\tw' },
+			});
+			yield* validateJob(job);
+		}),
+	);
+
+	it.effect('names a control character in a command argument', () =>
+		Effect.gen(function* () {
+			const error = yield* rejects({ command: ['/bin/x', 'ok', 'a\u0001b'] });
+			expect(error).toMatchObject({
+				_tag: 'InvalidLaunchdValue',
+				key: 'command[2]',
+				codePoint: 1,
+			});
+		}),
+	);
+
+	it.effect('names the env key whose value is invalid', () =>
+		Effect.gen(function* () {
+			const error = yield* rejects({ env: { OK: 'fine', TOKEN: 'a\u0000b' } });
+			expect(error).toMatchObject({ key: 'env.TOKEN', codePoint: 0 });
+		}),
+	);
+
+	it.effect('rejects an invalid character in an env key and the label', () =>
+		Effect.gen(function* () {
+			expect(yield* rejects({ env: { 'A\u001bB': 'x' } })).toMatchObject({
+				key: 'env key A\u001bB',
+			});
+			expect(yield* rejects({ label: 'a\u000bb' })).toMatchObject({
+				key: 'label',
+				codePoint: 0x0b,
+			});
+		}),
+	);
+
+	it.effect('rejects U+FFFE, U+FFFF and lone surrogates', () =>
+		Effect.gen(function* () {
+			for (const bad of ['\uFFFE', '\uFFFF', '\uD800', 'x\uDC00y']) {
+				const error = yield* rejects({ command: ['/bin/x', bad] });
+				expect(error._tag).toBe('InvalidLaunchdValue');
+			}
+		}),
+	);
+
+	it.effect('writePlist refuses and leaves no file behind', () =>
+		withFake({}, (_fake, job) =>
+			Effect.gen(function* () {
+				const error = yield* writePlist({
+					...job,
+					command: [...job.command, '\u0002'],
+				}).pipe(Effect.flip);
+				expect(error._tag).toBe('InvalidLaunchdValue');
+				const fs = yield* FileSystem.FileSystem;
+				expect(yield* fs.exists(job.plistPath)).toBe(false);
+			}),
+		),
+	);
 });
 
 describe('writePlist', () => {
