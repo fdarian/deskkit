@@ -48,7 +48,7 @@ import {
 	type DaemonSocketData,
 	daemonSocketHandlers,
 } from './port.ts';
-import { type ControlMessage, Shutdown } from './protocol.ts';
+import { type ControlMessage, PROTOCOL_VERSION, Shutdown } from './protocol.ts';
 
 /**
  * Per `Daemon.make` instance, shared by `serve` and `keepAwake` (and, via
@@ -334,7 +334,10 @@ const runDaemon = <R>(
 			Effect.gen(function* () {
 				const hello = yield* awaitHello(connection);
 				const verdict =
-					hello.buildId === config.build.buildId ? 'Ok' : 'Mismatch';
+					hello.protocol === PROTOCOL_VERSION &&
+					hello.buildId === config.build.buildId
+						? 'Ok'
+						: 'Mismatch';
 				yield* Effect.acquireUseRelease(
 					admit(lifecycle, verdict === 'Ok' && hello.intent === 'app'),
 					(admission) =>

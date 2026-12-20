@@ -1,8 +1,16 @@
 import { Effect, Schema } from 'effect';
 import * as DaemonMode from './DaemonMode.ts';
 
+/** The wire protocol this build speaks; a peer announcing any other is answered `Mismatch`. */
+export const PROTOCOL_VERSION = 1;
+
 export class Hello extends Schema.TaggedClass<Hello>()('Hello', {
-	protocol: Schema.Literal(1),
+	/**
+	 * Any positive integer, not just `PROTOCOL_VERSION`: a daemon already running
+	 * must still decode a future client's `Hello` so it can answer `Mismatch`
+	 * (and be replaced) rather than look unreachable. Don't narrow this.
+	 */
+	protocol: Schema.Int.check(Schema.isGreaterThan(0)),
 	/** Only `'app'` connections count as open (and keep an OnDemand daemon awake); `'control'` ones are status probes and Shutdown/SetMode senders. */
 	intent: Schema.Literals(['app', 'control']),
 	buildId: Schema.String,

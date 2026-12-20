@@ -2,6 +2,7 @@ import * as BunServices from '@effect/platform-bun/BunServices';
 import { describe, expect, it } from '@effect/vitest';
 import {
 	ConfigProvider,
+	Deferred,
 	Duration,
 	Effect,
 	Exit,
@@ -9,6 +10,7 @@ import {
 	FileSystem,
 	Option,
 	type Path,
+	Queue,
 	Ref,
 	Schedule,
 	type Scope,
@@ -17,8 +19,13 @@ import { resolveConfig } from '../src/daemon/config.ts';
 import * as DaemonMode from '../src/daemon/DaemonMode.ts';
 import { dial, type HandshakeIntent, probe } from '../src/daemon/handshake.ts';
 import { shutdownAndWait } from '../src/daemon/lifecycle.ts';
-import type { DaemonPort } from '../src/daemon/port.ts';
-import { SetMode, Shutdown } from '../src/daemon/protocol.ts';
+import {
+	type DaemonConnection,
+	type DaemonPort,
+	type DaemonSocketData,
+	daemonSocketHandlers,
+} from '../src/daemon/port.ts';
+import { Hello, SetMode, Shutdown } from '../src/daemon/protocol.ts';
 import {
 	keepAwake,
 	makeServeState,
@@ -277,6 +284,48 @@ describe('serve idle exit', () => {
 					const finished = yield* timed(Fiber.await(fiber));
 					expect(Exit.isSuccess(finished.value)).toBe(true);
 					expect(finished.millis).toBeGreaterThanOrEqual(150);
+				}),
+			),
+	);
+
+	it.live(
+		'answers Mismatch to a Hello from another protocol, even for the same build',
+		() =>
+			run(
+				Effect.gen(function* () {
+					const daemon = yield* makeDaemon();
+					const opened = yield* Ref.make(0);
+					yield* startServe(daemon, DaemonMode.onDemand('10 seconds'), () =>
+						Ref.update(opened, (n) => n + 1),
+					);
+					yield* awaitServing(daemon);
+					yield* Ref.set(opened, 0);
+
+					const answered = Deferred.makeUnsafe<DaemonConnection>();
+					yield* Effect.acquireRelease(
+						Effect.promise(() =>
+							Bun.connect({
+								unix: daemon.config.paths.socketPath,
+								data: undefined as DaemonSocketData,
+								socket: daemonSocketHandlers((connection) =>
+									Deferred.doneUnsafe(answered, Effect.succeed(connection)),
+								),
+							}),
+						),
+						(socket) => Effect.sync(() => socket.terminate()),
+					);
+					const connection = yield* Deferred.await(answered);
+					yield* connection.sendControl(
+						new Hello({
+							protocol: 2,
+							intent: 'app',
+							buildId: daemon.config.build.buildId,
+							buildTime: daemon.config.build.buildTime,
+						}),
+					);
+					const reply = yield* Queue.take(connection.control);
+					expect(reply._tag).toBe('Mismatch');
+					expect(yield* Ref.get(opened)).toBe(0);
 				}),
 			),
 	);

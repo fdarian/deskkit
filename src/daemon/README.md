@@ -235,6 +235,12 @@ they differ:
   daemon untouched.
 - **A replacement that still doesn't match** is also `DaemonBuildMismatch`, never a second restart.
 
+The handshake also carries a wire `protocol` number (currently 1). A daemon decodes any positive-integer
+`protocol` and answers `Mismatch` to one other than its own, whatever the `buildId` — so a client from
+a future protocol, which by then has a newer `buildTime`, replaces it through the path above instead of
+finding a daemon that looks unreachable. Hello's shape is what lets daemons that are already installed be
+replaced later, so it can't change incompatibly.
+
 ## Limits
 
 - **AlwaysOn is macOS-only.** Elsewhere `setMode(alwaysOn)` fails with `UnsupportedPlatform`;

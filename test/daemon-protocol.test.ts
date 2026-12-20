@@ -113,6 +113,38 @@ describe('control messages', () => {
 		}),
 	);
 
+	it.effect('decodes a Hello from a future protocol', () =>
+		Effect.gen(function* () {
+			const hello = new Hello({
+				protocol: 7,
+				intent: 'app',
+				buildId: 'b',
+				buildTime: 1,
+			});
+			const json = yield* Schema.encodeEffect(controlCodec)(hello);
+			expect(yield* Schema.decodeUnknownEffect(controlCodec)(json)).toEqual(
+				hello,
+			);
+		}),
+	);
+
+	it.effect('rejects a Hello whose protocol is not a positive integer', () =>
+		Effect.gen(function* () {
+			for (const protocol of [0, -1, 1.5, '1']) {
+				const result = yield* Schema.decodeUnknownEffect(controlCodec)(
+					JSON.stringify({
+						_tag: 'Hello',
+						protocol,
+						intent: 'app',
+						buildId: 'b',
+						buildTime: 1,
+					}),
+				).pipe(Effect.result);
+				expect(Result.isFailure(result)).toBe(true);
+			}
+		}),
+	);
+
 	it.effect('SetMode refuses AlwaysOn on the wire', () =>
 		Effect.gen(function* () {
 			const result = yield* Schema.decodeUnknownEffect(controlCodec)(

@@ -15,7 +15,7 @@ import {
 	type DaemonSocketData,
 	daemonSocketHandlers,
 } from './port.ts';
-import { Hello, Mismatch, Ok } from './protocol.ts';
+import { Hello, Mismatch, Ok, PROTOCOL_VERSION } from './protocol.ts';
 
 export const HANDSHAKE_TIMEOUT = Duration.seconds(5);
 
@@ -66,7 +66,7 @@ export const clientHandshake = (
 		yield* connection
 			.sendControl(
 				new Hello({
-					protocol: 1,
+					protocol: PROTOCOL_VERSION,
 					intent,
 					buildId: build.buildId,
 					buildTime: build.buildTime,

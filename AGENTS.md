@@ -271,3 +271,10 @@ accepts pre-read migrations instead of a folder path.
   `Scope` from a caller that ran `Daemon.make` inside `Effect.scoped` to every `connect`, tying each
   connection to that outer scope instead of the caller's. Closing a `connect` scope would then no
   longer close the socket, so the daemon would never see the client leave and never idle out.
+- **Hello's shape must stay decodable by protocol-1 daemons.** A daemon already running can never be
+  changed, only replaced, and the replacement path starts with that old daemon decoding the new client's
+  `Hello` and answering `Mismatch`. So `Hello.protocol` decodes any positive integer (not
+  `Literal(1)`), `serve` answers `Mismatch` for a `protocol` other than `PROTOCOL_VERSION` regardless of
+  `buildId`, and `Hello`'s other fields (`intent`, `buildId`, `buildTime`) and `Mismatch`'s shape stay as
+  they are. Add fields to a future `Hello` only as ones a protocol-1 daemon ignores. A `Hello` that fails
+  to decode closes the connection, which a client reads as an unreachable daemon and respawns over.
