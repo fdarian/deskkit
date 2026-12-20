@@ -209,7 +209,7 @@ The runtime dir holds three files: `daemon.sock`; `daemon.lock`, held by the dae
 it lives (so a crash frees it, with no stale-lock detection); and `control.lock`, held briefly by
 clients that restart or reconfigure the daemon. The module creates the runtime dir `0700` and
 tightens one it owns with looser permissions, so the socket is never reachable by other users. A
-directory owned by someone else is `UnsafeRuntimeDir`. The log file's directory is created before
+directory owned by someone else, or a symlink (even to a directory of yours), is `UnsafeRuntimeDir`. The log file's directory is created before
 any spawn or launchd load.
 
 ## Versions

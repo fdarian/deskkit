@@ -247,7 +247,8 @@ accepts pre-read migrations instead of a folder path.
   rests on sorted env keys and no inherited environment (`spawn.ts` and the plist use exactly
   `config.env` + `HOME` + `DESKKIT_DAEMON_MODE`). Don't fold the caller's `process.env` in.
 - **`Bun.listen({ unix })` creates the socket `0755`, and the socket path caps at 103 bytes** (macOS
-  `sun_path` is 104 with the NUL). `ensureRuntimeDir` makes the dir `0700` before anything binds, and
+  `sun_path` is 104 with the NUL). `ensureRuntimeDir` makes the dir `0700` before anything binds (and refuses a symlink, via `lstat`, so
+  a squatter's `/tmp/<name>-<uid>` link can't redirect it), and
   `resolvePaths` fails with `SocketPathTooLong` rather than letting `Bun.listen` fail obscurely.
 - **A Bun socket `data` chunk is a reused buffer.** `port.ts` copies it (`new Uint8Array(chunk)`) before
   the frame decoder keeps or slices it, and `abort` settles the connection *before* `terminate()` since

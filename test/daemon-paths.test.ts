@@ -1,4 +1,4 @@
-import { statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import * as BunServices from '@effect/platform-bun/BunServices';
 import { describe, expect, it } from '@effect/vitest';
 import { ConfigProvider, Effect, FileSystem, Layer } from 'effect';
@@ -219,6 +219,22 @@ describe('ensureRuntimeDir', () => {
 				runtimeDir: '/',
 			}).pipe(Effect.flip);
 			expect(error._tag).toBe('UnsafeRuntimeDir');
+		}).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+	);
+
+	it.effect('refuses a symlink, even to a directory of ours', () =>
+		Effect.gen(function* () {
+			const fs = yield* FileSystem.FileSystem;
+			const temp = yield* makeTempPaths;
+			const target = `${temp.root}/victim`;
+			mkdirSync(target, { mode: 0o700 });
+			yield* fs.makeDirectory(`${temp.root}/nested`, { recursive: true });
+			symlinkSync(target, temp.paths.runtimeDir);
+			const error = yield* ensureRuntimeDir(temp.paths).pipe(Effect.flip);
+			expect(error).toMatchObject({
+				_tag: 'UnsafeRuntimeDir',
+				reason: 'is a symbolic link',
+			});
 		}).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
 	);
 

@@ -147,8 +147,8 @@ const fileError = (path: string, operation: string) => (cause: unknown) =>
 /**
  * Creates the runtime dir and leaves it 0700, so the socket is never
  * reachable by other users even though `Bun.listen` creates it 0755. A
- * directory owned by someone else fails rather than being taken over —
- * that is the `/tmp/<name>-<uid>` squatting case — and one of ours with
+ * directory owned by someone else, or a symlink, fails rather than being
+ * taken over — that is the `/tmp/<name>-<uid>` squatting case — and one of ours with
  * looser permissions is tightened.
  */
 export const ensureRuntimeDir = (paths: DaemonPaths) =>
@@ -158,9 +158,17 @@ export const ensureRuntimeDir = (paths: DaemonPaths) =>
 		yield* fs
 			.makeDirectory(dir, { recursive: true, mode: 0o700 })
 			.pipe(Effect.mapError(fileError(dir, 'create runtime dir')));
+		// lstat, not stat: a squatter's symlink to a directory we own would
+		// otherwise pass every check below while pointing somewhere they control.
 		const info = yield* fs
-			.stat(dir)
+			.lstat(dir)
 			.pipe(Effect.mapError(fileError(dir, 'stat runtime dir')));
+		if (info.type === 'SymbolicLink') {
+			return yield* new UnsafeRuntimeDir({
+				path: dir,
+				reason: 'is a symbolic link',
+			});
+		}
 		if (info.type !== 'Directory') {
 			return yield* new UnsafeRuntimeDir({
 				path: dir,
