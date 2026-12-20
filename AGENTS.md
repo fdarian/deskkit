@@ -3,8 +3,9 @@
 Toolkit of utilities for building software that runs on a personal computer: Tauri apps, Bun
 sidecars, and CLIs. Ships raw TypeScript, no build step — every consumer is Bun, and `exports` point directly at `./src/**/*.ts`.
 Consumed as a git dependency, not published to a registry. The name is deliberately generic:
-SQLite/Drizzle plumbing (`sqlite`) and the sidecar boot handshake/lock (`sidecar`) are the first
-two modules; more land later under their own subpaths.
+SQLite/Drizzle plumbing (`sqlite`), the sidecar boot handshake/lock (`sidecar`) and a per-user
+background daemon over a Unix socket (`daemon`) are the first three modules; more land later under
+their own subpaths.
 
 ## Stack
 
@@ -24,6 +25,9 @@ two modules; more land later under their own subpaths.
   dev/test/typecheck matches. drizzle-orm's Effect integration
   (`drizzle-orm/sqlite-core/effect`, `drizzle-orm/effect-sqlite-bun`) is what `src/sqlite/migrations.ts`
   and `client.ts` build on.
+- `@orpc/client` and `@orpc/server` are `devDependencies` only — `src/daemon` never imports them, it
+  just hands an app a message-port-shaped object. They exist so the tests can run real oRPC calls over
+  a `DaemonPort` and check it stays assignable to oRPC's `SupportedMessagePort`.
 
 ## Dev
 
@@ -35,6 +39,10 @@ two modules; more land later under their own subpaths.
   `gen-migrations` only reads drizzle-kit 1.x's migrations layout — a `drizzle/` folder still on the
   pre-1.x layout (a `meta/_journal.json`) needs one `drizzle-kit up` first (drizzle-kit itself already
   refuses to `generate` against it either way).
+- `DESKKIT_LAUNCHD_E2E=1 bun run test test/daemon-launchd-e2e.test.ts` runs the macOS launchd end-to-end
+  tests, off by default: they load a real LaunchAgent (test label, `paths.launchAgentsDir` in a temp
+  dir) into the invoking user's `gui/<uid>` domain. The other `test/daemon-*.test.ts` files use
+  `test/support/fake-launchctl.ts` in place of `Launchctl`.
 
 ## Architecture
 
@@ -73,6 +81,34 @@ two modules; more land later under their own subpaths.
   own prior incarnation. `readSidecarJson`/`readHandshakeFile` (retry-tolerant read) and
   `awaitSidecarHandshake` (polls for a handshake carrying a caller-supplied `token`) round out the
   module.
+- `src/daemon/` — per-user background daemon on a Unix socket; [`README.md`](src/daemon/README.md) is
+  the usage guide. Entry points: `index.ts` (public exports, `./daemon`),
+  `Daemon.ts` (`Daemon.make`), `instance.ts` (binds one `DaemonConfig` to the `connect`/`serve`/
+  `keepAwake`/`status`/`setMode` methods an app gets).
+  - `DaemonMode.ts`, `config.ts`, `errors.ts`, `paths.ts` — `OnDemand`/`AlwaysOn` schema plus its
+    JSON codec (the wire and the `DESKKIT_DAEMON_MODE` env var share it); `DaemonOptions` → resolved
+    `DaemonConfig`; the tagged errors; and path defaults per platform (pure `resolvePaths`, effectful
+    `ensureRuntimeDir`/`ensureLogDir`).
+  - `protocol.ts`, `port.ts`, `handshake.ts` — the wire: `[u32 BE length][u8 kind][payload]` frames
+    (kind 0 control JSON, 1 app text, 2 app binary; max 64 MiB), `DaemonConnection`/`DaemonPort` over a
+    Bun socket (outbound queue, inbound buffering until a listener attaches), and the `Hello` →
+    `Ok`/`Mismatch` exchange with `dial`/`probe`.
+  - `lock.ts` — `flock` through `bun:ffi`: `tryLock`, `lockWithRetry`, `lockScoped`. The daemon holds
+    `daemon.lock` for its whole life, so a crashed daemon needs no stale-lock detection; clients hold
+    `control.lock` briefly while restarting or reconfiguring it.
+  - `serve.ts` — the daemon process: mode resolution, `daemon.lock` contention (a duplicate returns, an
+    AlwaysOn process displaces an OnDemand incumbent), `Bun.listen`, connection counting, idle exit,
+    `keepAwake` holds, `Shutdown` with `shutdownGrace`.
+  - `connect.ts`, `spawn.ts`, `lifecycle.ts` — the client: dial, start when `ifNotRunning` says to
+    (`spawnDetached`, or launchd `kickstart` when a plist is installed), and the one-per-`connect`
+    version replacement. `lifecycle.ts` holds what `connect` and `setMode` share
+    (`shutdownAndWait`, `controlLockTimeout`).
+  - `launchd.ts`, `mode.ts` — `Launchctl` (the one service that executes `launchctl`; tests swap it),
+    plist rendering/atomic write, the bootout → await → bootstrap `reload`; and `status`/`setMode`/
+    `applyMode`, the mode-transition table.
+- `test/support/fake-launchctl.ts` — a state-machine fake of the `launchctl` subcommands the daemon
+  uses, including `print` exiting 113 for an unloaded job and `bootstrap` over a loaded one failing
+  with errno 5.
 
 ## Why raw TS, why hand-built `MigrationMeta[]`
 
@@ -168,3 +204,46 @@ accepts pre-read migrations instead of a folder path.
   whole process tree, workers included, to the system Node.js. `--bun` keeps it on Bun. See
   `vitest.config.ts`'s top comment and its `bun-sql-text-import` plugin (works around Vite/rolldown not
   understanding Bun's `with { type: 'text' }` import attribute on the generated `.sql` imports).
+- **`Bun` `socket.write` writes partially and doesn't buffer** — a 32 MiB write returned 8192.
+  `port.ts` keeps an outbound queue: write until short, keep the remainder, flush from the `drain`
+  handler. Writing through the socket directly drops the tail of any large message silently.
+- **A `Duration` only survives the wire through `Schema.toCodecJson`.** `DaemonMode.jsonCodec` and
+  `controlCodec` are `Schema.fromJsonString(Schema.toCodecJson(...))`; plain `Schema.fromJsonString(schema)`
+  fails to decode an `OnDemand`'s `idleTimeout`. Any new control message or env value carrying a
+  `Duration` goes through the same wrapper.
+- **The `flock` fd is `FD_CLOEXEC` under Bun** (checked on Bun 1.5.0 through `child_process`), so a
+  child the daemon spawns doesn't inherit the lock and keep it past the daemon's death. That is why
+  `daemon.lock` is just an `openSync(path, 'a')` that's never closed or unlinked — the lock lives on the
+  open file description, so the path only has to exist. Never `lockScoped` `daemon.lock`: closing the fd
+  is what releases it. Two fds on the same file conflict even inside one process, which is how
+  `tryLock` reports `LockHeld` to a second attempt in the same process.
+- **`bootstrap` over a loaded job fails with errno 5, and `bootout` returns before the job is gone.**
+  Every (re)load is `bootout` → poll `print` until it exits 113 → `bootstrap` (`launchd.ts`'s
+  `reload`). Never bootstrap without awaiting the unload first. `bootout` of a job that isn't loaded
+  exits 3 or 113 depending on the launchd version, so both are accepted.
+- **`SubscriptionRef.modify` notifies subscribers even when the state is unchanged.** In `serve.ts`
+  the idle timer restarts on every `lifecycle` change, so a connection that doesn't count (`'control'`
+  intent, or a `Mismatch` reply) must only *read* it (`admit`), never `modify`; otherwise a `status`
+  poll loop would keep resetting the idle clock.
+- **Only `'app'` connections count as open.** `Hello.intent` is `'app'` or `'control'`; `status`,
+  `setMode` and `Shutdown` senders dial as `'control'`, and a connection is counted only after an `Ok`
+  reply. Dialing a status probe as `'app'` keeps an on-demand daemon alive for as long as it's polled.
+- **A refused connection and a dead socket look alike on purpose.** A daemon that has decided to shut
+  down closes new connections without a reply; the client sees EOF before `Ok`, treats it as
+  "unreachable" and retries or spawns — the same path as a missing or refused socket. That's what
+  makes an idle-exit race (connecting while the daemon is closing) invisible to callers; don't turn
+  early EOF into an error.
+- **Starting through launchd holds `control.lock` until the daemon answers.** `kickstart -k` on a job
+  that is merely still booting kills it, so a second client must find the daemon up on its re-dial
+  rather than kick it again. A plain spawn needs no such lock — `daemon.lock` already makes a duplicate
+  exit. `setMode` and `connect` wait up to `2 × startTimeout` for it (the holder may be mid-restart).
+- **The plist's bytes must be deterministic.** `plistMatches` compares the installed file to a fresh
+  render as a string, which is how `setMode(alwaysOn)` knows it can leave a running daemon alone. That
+  rests on sorted env keys and no inherited environment (`spawn.ts` and the plist use exactly
+  `config.env` + `HOME` + `DESKKIT_DAEMON_MODE`). Don't fold the caller's `process.env` in.
+- **`Bun.listen({ unix })` creates the socket `0755`, and the socket path caps at 103 bytes** (macOS
+  `sun_path` is 104 with the NUL). `ensureRuntimeDir` makes the dir `0700` before anything binds, and
+  `resolvePaths` fails with `SocketPathTooLong` rather than letting `Bun.listen` fail obscurely.
+- **A Bun socket `data` chunk is a reused buffer.** `port.ts` copies it (`new Uint8Array(chunk)`) before
+  the frame decoder keeps or slices it, and `abort` settles the connection *before* `terminate()` since
+  `terminate()` may fire the `close` handler synchronously and lose the failure reason.
