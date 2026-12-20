@@ -305,11 +305,13 @@ export const validateJob = (job: LaunchdJob) =>
 		for (const [key, value] of entries) {
 			for (const character of value) {
 				const codePoint = character.codePointAt(0);
-				if (codePoint === undefined || !isXmlChar(codePoint)) {
-					return yield* new InvalidLaunchdValue({
-						key,
-						codePoint: codePoint ?? 0,
-					});
+				if (codePoint === undefined) {
+					return yield* Effect.die(
+						new Error('string iteration yielded an empty character'),
+					);
+				}
+				if (!isXmlChar(codePoint)) {
+					return yield* new InvalidLaunchdValue({ key, codePoint });
 				}
 			}
 		}
