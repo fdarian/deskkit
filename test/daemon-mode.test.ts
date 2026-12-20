@@ -44,6 +44,34 @@ const label = 'dev.deskkit-test.daemon';
 const timeout = 20_000;
 const onDarwin = process.platform === 'darwin';
 
+/** Runs `effect` with `process.platform` reading as `platform`, as on a machine that has no launchd. */
+const onPlatform =
+	(platform: NodeJS.Platform) =>
+	<A, E, R>(effect: Effect.Effect<A, E, R>) =>
+		Effect.acquireUseRelease(
+			Effect.sync(() => {
+				const original = process.platform;
+				Object.defineProperty(process, 'platform', { value: platform });
+				return original;
+			}),
+			() => effect,
+			(original) =>
+				Effect.sync(() => {
+					Object.defineProperty(process, 'platform', { value: original });
+				}),
+		);
+
+/** A `Launchctl` that, like the real one off macOS, fails every call. */
+const unsupportedLaunchctl = Layer.succeed(
+	Launchctl,
+	Launchctl.of({
+		run: () =>
+			Effect.fail(
+				new UnsupportedPlatform({ platform: 'linux', operation: 'launchctl' }),
+			),
+	}),
+);
+
 const poll = Schedule.spaced('20 millis').pipe(
 	Schedule.upTo({ duration: '5 seconds' }),
 );
@@ -56,6 +84,7 @@ const eventually = <E, R>(check: Effect.Effect<boolean, E, R>) =>
 interface HarnessOptions {
 	readonly command?: ReadonlyArray<string>;
 	readonly startTimeout?: Duration.Input;
+	readonly shutdownGrace?: Duration.Input;
 	readonly loaded?: ReadonlyArray<string>;
 }
 
@@ -87,7 +116,7 @@ const makeHarness = (options: HarnessOptions = {}) =>
 				FIXTURE_BUILD_TIME: '1000',
 			},
 			startTimeout: options.startTimeout ?? '5 seconds',
-			shutdownGrace: '2 seconds',
+			shutdownGrace: options.shutdownGrace ?? '2 seconds',
 			paths,
 		});
 		const fake = makeFakeLaunchctl({ loaded: options.loaded });
@@ -247,17 +276,21 @@ describe('status', () => {
 		),
 	);
 
-	it.live.skipIf(onDarwin)(
-		'reports installed and loaded as false off macOS',
+	it.live(
+		'off macOS reports the plist file as it is and loaded as false, without asking launchd',
 		() =>
-			Effect.gen(function* () {
-				const harness = yield* makeHarness();
-				yield* installPlist(harness);
-				const live = Launchctl.layer.pipe(Layer.provide(BunServices.layer));
-				const result = yield* status(harness.config).pipe(Effect.provide(live));
-				expect(result.installed).toBe(false);
-				expect(result.loaded).toBe(false);
-			}).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+			scenario({}, (harness) =>
+				Effect.gen(function* () {
+					yield* installPlist(harness);
+					const result = yield* status(harness.config).pipe(
+						onPlatform('linux'),
+						Effect.provide(unsupportedLaunchctl),
+					);
+					expect(result.installed).toBe(true);
+					expect(result.loaded).toBe(false);
+					expect(harness.fake.calls).toEqual([]);
+				}),
+			),
 	);
 });
 
@@ -584,21 +617,10 @@ describe('setMode to OnDemand', () => {
 						harness,
 						DaemonMode.onDemand('1 minute'),
 					);
-					const unsupported = Layer.succeed(
-						Launchctl,
-						Launchctl.of({
-							run: () =>
-								Effect.fail(
-									new UnsupportedPlatform({
-										platform: 'linux',
-										operation: 'launchctl',
-									}),
-								),
-						}),
-					);
 					const pid = yield* probePid(harness);
 					yield* setMode(harness.config, harness.state, target).pipe(
-						Effect.provide(unsupported),
+						onPlatform('linux'),
+						Effect.provide(unsupportedLaunchctl),
 					);
 					expect(yield* probeMode(harness)).toEqual(Option.some(target));
 					expect(yield* probePid(harness)).toEqual(pid);
@@ -644,18 +666,26 @@ describe('shutdownAndWait', () => {
 		timeout,
 	);
 
-	it.live('times out when something else keeps the lock', () =>
-		scenario({ startTimeout: '300 millis' }, (harness) =>
-			Effect.gen(function* () {
-				yield* shutdownAndWait(harness.config);
-				yield* Effect.acquireRelease(
-					tryLock(harness.config.paths.daemonLockPath),
-					releaseLock,
-				);
-				const error = yield* shutdownAndWait(harness.config).pipe(Effect.flip);
-				expect(error._tag).toBe('DaemonStartTimeout');
-			}),
-		),
+	it.live(
+		'times out when something else keeps the lock',
+		() =>
+			scenario(
+				{ startTimeout: '300 millis', shutdownGrace: '100 millis' },
+				(harness) =>
+					Effect.gen(function* () {
+						yield* shutdownAndWait(harness.config);
+						yield* Effect.acquireRelease(
+							tryLock(harness.config.paths.daemonLockPath),
+							releaseLock,
+						);
+						const error = yield* shutdownAndWait(harness.config).pipe(
+							Effect.flip,
+						);
+						expect(error._tag).toBe('DaemonStartTimeout');
+					}),
+			),
+		// The daemon-exit wait now includes the fixed 5s unwind allowance.
+		10_000,
 	);
 });
 

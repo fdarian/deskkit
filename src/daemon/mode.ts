@@ -7,6 +7,7 @@ import {
 	inspect,
 	kickstart,
 	type LaunchdJob,
+	installed as plistInstalled,
 	loaded as plistLoaded,
 	plistMatches,
 	reload,
@@ -48,18 +49,33 @@ const runningOf = (reply: HandshakeReply): RunningDaemon => ({
 	mode: reply.mode,
 });
 
-/** Off macOS nothing is ever installed, so there is nothing to ask launchd. */
-const inspectIfSupported = (config: DaemonConfig) =>
-	inspect(config.label, config.paths.plistPath).pipe(
-		Effect.catchTag('UnsupportedPlatform', () =>
-			Effect.succeed({ installed: false, loaded: false }),
-		),
+/**
+ * What launchd knows about the job. launchd doesn't exist off macOS, so
+ * nothing can be loaded there; a plist file on disk is still reported as it is.
+ */
+const inspectLaunchd = (config: DaemonConfig) =>
+	Effect.suspend(() =>
+		process.platform === 'darwin'
+			? inspect(config.label, config.paths.plistPath)
+			: plistInstalled(config.paths.plistPath).pipe(
+					Effect.map((installed) => ({ installed, loaded: false })),
+				),
 	);
 
-/** Reports; repairing a half-installed job is `setMode`'s business. */
+/** Whether a launchd job is there for `setMode` to boot out; never off macOS, where there is no launchd to ask. */
+const launchdManages = (config: DaemonConfig) =>
+	Effect.suspend(() =>
+		process.platform === 'darwin'
+			? inspect(config.label, config.paths.plistPath).pipe(
+					Effect.map((state) => state.installed || state.loaded),
+				)
+			: Effect.succeed(false),
+	);
+
+/** Reports only; `setMode`'s reload and uninstall sequences are what bring a half-installed job back in line. */
 export const status = (config: DaemonConfig) =>
 	Effect.gen(function* () {
-		const launchd = yield* inspectIfSupported(config);
+		const launchd = yield* inspectLaunchd(config);
 		const reply = yield* probe(config);
 		return {
 			installed: launchd.installed,
@@ -136,8 +152,7 @@ const toAlwaysOn = (config: DaemonConfig, options: ApplyModeOptions) =>
 const toOnDemand = (config: DaemonConfig, target: DaemonMode.OnDemand) =>
 	Effect.gen(function* () {
 		const job = yield* launchdJob(config);
-		const launchd = yield* inspectIfSupported(config);
-		const managed = launchd.installed || launchd.loaded;
+		const managed = yield* launchdManages(config);
 		const before = yield* probe(config);
 		if (managed) {
 			// bootout stops the job, so a daemon of its own that is still
