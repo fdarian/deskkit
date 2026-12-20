@@ -420,6 +420,30 @@ describe('serve idle exit', () => {
 		),
 	);
 
+	it.live('ignores a wire SetMode while AlwaysOn', () =>
+		run(
+			Effect.gen(function* () {
+				const daemon = yield* makeDaemon();
+				const fiber = yield* startServe(daemon, DaemonMode.alwaysOn);
+				yield* awaitServing(daemon);
+				yield* Effect.scoped(
+					Effect.gen(function* () {
+						const dialed = yield* dialDaemon(daemon);
+						yield* dialed.connection.sendControl(
+							new SetMode({ mode: DaemonMode.onDemand('100 millis') }),
+						);
+					}),
+				);
+				yield* Effect.sleep('600 millis');
+				expect(Option.isNone(yield* finishesWithin(fiber, '10 millis'))).toBe(
+					true,
+				);
+				const reply = yield* probe(daemon.config);
+				expect(Option.isSome(reply) && reply.value.mode._tag).toBe('AlwaysOn');
+			}),
+		),
+	);
+
 	it.live('AlwaysOn never idles out', () =>
 		run(
 			Effect.gen(function* () {

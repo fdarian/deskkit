@@ -180,7 +180,9 @@ awake.
 | `OnDemand`, nothing running or installed | Does nothing. The timeout reaches the daemon through the next `connect`'s `ifNotRunning`. |
 
 **Switching between AlwaysOn and OnDemand restarts the daemon.** That drops every connected client
-and interrupts `keepAwake` work once `shutdownGrace` runs out. Only OnDemand → OnDemand is live.
+and interrupts `keepAwake` work once `shutdownGrace` runs out. Only OnDemand → OnDemand is live: a `SetMode` message that
+reaches an AlwaysOn daemon is ignored (and logged), since a launchd-managed daemon that idle-exits
+cleanly isn't restarted.
 
 `setMode` and the `connect` paths that restart a daemon serialize on `control.lock`.
 

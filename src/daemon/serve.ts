@@ -309,7 +309,22 @@ const runDaemon = <R>(
 				case 'Shutdown':
 					return beginStop;
 				case 'SetMode':
-					return SubscriptionRef.set(modeRef, message.mode);
+					// A launchd-managed daemon that idle-exits 0 isn't restarted, so
+					// the wire can't talk an AlwaysOn daemon into OnDemand; leaving
+					// AlwaysOn goes through `setMode`, which restarts it.
+					return SubscriptionRef.modify(
+						modeRef,
+						(current): readonly [boolean, DaemonMode.DaemonMode] =>
+							current._tag === 'AlwaysOn'
+								? [false, current]
+								: [true, message.mode],
+					).pipe(
+						Effect.flatMap((applied) =>
+							applied
+								? Effect.void
+								: Effect.logWarning('ignoring SetMode: daemon is AlwaysOn'),
+						),
+					);
 				default:
 					return Effect.void;
 			}
