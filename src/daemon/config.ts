@@ -1,0 +1,77 @@
+import { type Config, Duration, Effect, Option, type Path } from 'effect';
+import type { BuildInfo } from './errors.ts';
+import {
+	type DaemonPaths,
+	defaultLabel,
+	type PathOverrides,
+	resolvePaths,
+} from './paths.ts';
+
+/** What the app hands to `Daemon.make`. */
+export interface DaemonOptions {
+	readonly name: string;
+	readonly buildId: string;
+	/** Epoch milliseconds; only a strictly newer client replaces a running daemon. */
+	readonly buildTime: number;
+	/** Full absolute argv; never a bunx/npx cache path. */
+	readonly command: ReadonlyArray<string>;
+	/** The daemon's whole environment, besides `HOME` and `DESKKIT_DAEMON_MODE`. */
+	readonly env: Readonly<Record<string, string>>;
+	/** Defaults to `dev.<name>.daemon`. */
+	readonly label?: string | undefined;
+	/** launchd `ProcessType`; unset by default. */
+	readonly processType?: string | undefined;
+	/** How long a client waits for a freshly started daemon to answer. Default 15s. */
+	readonly startTimeout?: Duration.Input | undefined;
+	/** How long a shutting-down daemon lets `keepAwake` work finish. Default 30s. */
+	readonly shutdownGrace?: Duration.Input | undefined;
+	readonly paths?: PathOverrides | undefined;
+}
+
+export const DEFAULT_START_TIMEOUT = Duration.seconds(15);
+export const DEFAULT_SHUTDOWN_GRACE = Duration.seconds(30);
+
+/** `DaemonOptions` with every default applied and the paths resolved. */
+export interface DaemonConfig {
+	readonly name: string;
+	readonly build: BuildInfo;
+	readonly command: ReadonlyArray<string>;
+	readonly env: Readonly<Record<string, string>>;
+	readonly label: string;
+	readonly processType: Option.Option<string>;
+	readonly startTimeout: Duration.Duration;
+	readonly shutdownGrace: Duration.Duration;
+	readonly paths: DaemonPaths;
+}
+
+/** Pure: resolves paths without touching the filesystem. */
+export const resolveConfig = (
+	options: DaemonOptions,
+): Effect.Effect<
+	DaemonConfig,
+	Effect.Error<ReturnType<typeof resolvePaths>> | Config.ConfigError,
+	Path.Path
+> =>
+	Effect.gen(function* () {
+		const label = options.label ?? defaultLabel(options.name);
+		const paths = yield* resolvePaths({
+			name: options.name,
+			label,
+			paths: options.paths,
+		});
+		return {
+			name: options.name,
+			build: { buildId: options.buildId, buildTime: options.buildTime },
+			command: options.command,
+			env: options.env,
+			label,
+			processType: Option.fromNullishOr(options.processType),
+			startTimeout: Duration.fromInputUnsafe(
+				options.startTimeout ?? DEFAULT_START_TIMEOUT,
+			),
+			shutdownGrace: Duration.fromInputUnsafe(
+				options.shutdownGrace ?? DEFAULT_SHUTDOWN_GRACE,
+			),
+			paths,
+		} satisfies DaemonConfig;
+	});
