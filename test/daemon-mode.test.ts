@@ -35,12 +35,12 @@ import {
 } from '../src/daemon/lifecycle.ts';
 import { releaseLock, tryLock } from '../src/daemon/lock.ts';
 import { applyMode, setMode, status } from '../src/daemon/mode.ts';
+import { ensureRuntimeDir, homeDir } from '../src/daemon/paths.ts';
 import {
 	type DaemonConnection,
 	type DaemonSocketData,
 	daemonSocketHandlers,
 } from '../src/daemon/port.ts';
-import { ensureRuntimeDir, homeDir } from '../src/daemon/paths.ts';
 import {
 	keepAwake,
 	makeServeState,
