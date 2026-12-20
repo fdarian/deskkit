@@ -2,7 +2,15 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname } from 'node:path';
 import * as BunServices from '@effect/platform-bun/BunServices';
 import { describe, expect, it } from '@effect/vitest';
-import { Effect, FileSystem, Layer, Option, type Path, Schema } from 'effect';
+import {
+	Effect,
+	Exit,
+	FileSystem,
+	Layer,
+	Option,
+	type Path,
+	Schema,
+} from 'effect';
 import * as DaemonMode from '../src/daemon/DaemonMode.ts';
 import {
 	inspect,
@@ -286,6 +294,18 @@ describe('fake launchctl', () => {
 					expect(fake.loaded.has(label)).toBe(true);
 				}),
 			),
+	);
+
+	it.effect('dies on a subcommand that is missing its target', () =>
+		withFake({}, () =>
+			Effect.gen(function* () {
+				const launchctl = yield* Launchctl;
+				for (const args of [['print'], ['bootout'], ['bootstrap', domain]]) {
+					const exit = yield* Effect.exit(launchctl.run(args));
+					expect(Exit.hasDies(exit)).toBe(true);
+				}
+			}),
+		),
 	);
 });
 

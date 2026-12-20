@@ -33,6 +33,20 @@ export const makeFakeLaunchctl = (options?: FakeLaunchctlOptions) => {
 	const result = (exitCode: number, stdout = '', stderr = '') =>
 		Effect.succeed({ exitCode, stdout, stderr });
 
+	const requireArg = (
+		args: ReadonlyArray<string>,
+		index: number,
+		subcommand: string,
+	) => {
+		const arg = args[index];
+		if (arg === undefined) {
+			throw new Error(
+				`fake launchctl: ${subcommand} is missing argument ${index}`,
+			);
+		}
+		return arg;
+	};
+
 	const labelOf = (target: string) => target.split('/').slice(2).join('/');
 
 	const run = (args: ReadonlyArray<string>) => {
@@ -40,7 +54,7 @@ export const makeFakeLaunchctl = (options?: FakeLaunchctlOptions) => {
 		const [subcommand, ...rest] = args;
 		switch (subcommand) {
 			case 'print': {
-				const label = labelOf(rest[0] ?? '');
+				const label = labelOf(requireArg(rest, 0, subcommand));
 				const remaining = unloading.get(label);
 				if (remaining !== undefined) {
 					if (remaining > 0) {
@@ -59,7 +73,7 @@ export const makeFakeLaunchctl = (options?: FakeLaunchctlOptions) => {
 				);
 			}
 			case 'bootout': {
-				const label = labelOf(rest[0] ?? '');
+				const label = labelOf(requireArg(rest, 0, subcommand));
 				if (!loaded.has(label)) {
 					return result(options?.bootoutMissingExitCode ?? 113);
 				}
@@ -73,7 +87,7 @@ export const makeFakeLaunchctl = (options?: FakeLaunchctlOptions) => {
 				);
 			}
 			case 'bootstrap': {
-				const plistPath = rest[1] ?? '';
+				const plistPath = requireArg(rest, 1, subcommand);
 				const label = basename(plistPath, '.plist');
 				if (loaded.has(label) || !existsSync(plistPath)) {
 					return result(5, '', 'Bootstrap failed: 5: Input/output error');
@@ -84,7 +98,7 @@ export const makeFakeLaunchctl = (options?: FakeLaunchctlOptions) => {
 			}
 			case 'kickstart': {
 				const kill = rest[0] === '-k';
-				const label = labelOf((kill ? rest[1] : rest[0]) ?? '');
+				const label = labelOf(requireArg(rest, kill ? 1 : 0, subcommand));
 				if (!loaded.has(label)) {
 					return result(113, '', 'Could not find service');
 				}
@@ -100,6 +114,9 @@ export const makeFakeLaunchctl = (options?: FakeLaunchctlOptions) => {
 		calls,
 		loaded,
 		running,
-		layer: Layer.succeed(Launchctl, Launchctl.of({ run: (args) => run(args) })),
+		layer: Layer.succeed(
+			Launchctl,
+			Launchctl.of({ run: (args) => Effect.suspend(() => run(args)) }),
+		),
 	};
 };

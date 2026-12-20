@@ -75,7 +75,10 @@ const roles: Record<
 	Effect.Effect<void, unknown, BunServices.BunServices>
 > = { serve, connect };
 
-const role = process.argv[2] ?? '';
-const program = roles[role] ?? Effect.die(new Error(`unknown role: ${role}`));
+const role = process.argv[2];
+const program =
+	role === undefined
+		? Effect.die(new Error('missing role argument'))
+		: (roles[role] ?? Effect.die(new Error(`unknown role: ${role}`)));
 
 BunRuntime.runMain(program.pipe(Effect.provide(BunServices.layer)));
