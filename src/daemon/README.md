@@ -104,7 +104,8 @@ BunRuntime.runMain(program);
 
 `onConnection` runs once per client, after its handshake, with the port open. Return promptly —
 attach listeners rather than running the session inside it; the connection's control messages
-aren't read until it returns. A message listener that throws is reported through `reportError`, like on a
+aren't read until it returns. App frames that arrive before a `message` listener is attached are
+buffered without a cap, so attach one promptly (oRPC's `upgrade` does). A message listener that throws is reported through `reportError`, like on a
 DOM `MessagePort`; the other listeners and later messages still get delivered.
 
 The daemon reads its mode from the `DESKKIT_DAEMON_MODE` environment variable, which whoever
