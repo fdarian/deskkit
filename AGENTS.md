@@ -98,7 +98,7 @@ their own subpaths.
     `control.lock` briefly while restarting or reconfiguring it.
   - `serve.ts` — the daemon process: mode resolution, `daemon.lock` contention (a duplicate returns, an
     AlwaysOn process displaces an OnDemand incumbent; a held lock whose owner doesn't answer yet — still
-    binding its socket — is re-attempted and re-probed on a schedule, not just waited on), `Bun.listen`, connection counting, idle exit,
+    binding its socket — is re-attempted and re-probed on a schedule, not just waited on), `Bun.listen` (then `chmod 0600` on the socket — no peer auth, and a caller-supplied runtime dir may be shared), connection counting, idle exit,
     `keepAwake` holds, `Shutdown` with `shutdownGrace`.
   - `connect.ts`, `spawn.ts`, `lifecycle.ts` — the client: dial, start when `ifNotRunning` says to
     (`spawnDetached`, or launchd `kickstart` when a plist is installed), and the one-per-`connect`
@@ -114,11 +114,11 @@ their own subpaths.
     `startTimeout` — not `startTimeout` alone, since a draining daemon keeps `daemon.lock` that long.
     `controlLockTimeout` is that plus another `startTimeout` (it wraps a full replace).
   - `launchd.ts`, `mode.ts` — `Launchctl` (the one service that executes `launchctl`; tests swap it),
-    plist rendering/atomic write, the bootout → await → bootstrap `reload`; and `status`/`setMode`/
+    plist rendering/atomic write (`validateJob` rejects XML-1.0-invalid characters with `InvalidLaunchdValue` before anything is written or stopped), the bootout → await → bootstrap `reload`; and `status`/`setMode`/
     `applyMode`, the mode-transition table. A `connect` that replaces a daemon and a `setMode(AlwaysOn)` keep `control.lock`
     until the new daemon answers (`awaitUp` / `awaitAnswering`): a client let in sooner sees a booting daemon refusing connections and
     `kickstart -k`s it. `bootout` SIGTERMs, so AlwaysOn → OnDemand sends the daemon
-    a graceful `Shutdown` first; the fake's `onBootout` hook is where a test kills the daemon it stands in for.
+    a graceful `Shutdown` first; the fake's `onBootout` hook is where a test kills the daemon it stands in for, `onStart` (on `bootstrap`/`kickstart`) where it starts one — `setMode(AlwaysOn)` waits for an answer, so a test that expects it to succeed needs one.
 - `test/support/fake-launchctl.ts` — a state-machine fake of the `launchctl` subcommands the daemon
   uses, including `print` exiting 113 for an unloaded job and `bootstrap` over a loaded one failing
   with errno 5.
