@@ -14,7 +14,10 @@ the module has no dependency on any RPC library.
 A daemon is always in one of two modes, a tagged union exported as `DaemonMode`:
 
 - **`OnDemand`** — started by the first client that asks for it, and exits once no client has been
-  connected for `idleTimeout`. Nothing is installed on the machine.
+  connected for `idleTimeout`. Nothing is installed on the machine. Until its first client connects,
+  the wait is the longer of `idleTimeout` and `startTimeout`, so a daemon nobody dials can linger for
+  up to `startTimeout`; a short `idleTimeout` would otherwise exit it before the client that started
+  it gets to dial.
 - **`AlwaysOn`** — installed as a macOS LaunchAgent: it starts at login, is restarted if it crashes,
   and never idles out.
 
@@ -234,10 +237,9 @@ they differ:
 
 ### Linux
 
-<!-- Adjust to what you've actually run on Linux. -->
-
-On-demand mode is untested on Linux. Per the code, `connect`, `serve` and `status` have no launchd
-dependency (`status` reports `installed: false, loaded: false`); only AlwaysOn needs macOS.
+On-demand mode works on Linux: the on-demand end-to-end suite passes there (11/11 in the `oven/bun`
+Docker image, Bun 1.5.0). `connect`, `serve`, `status` and `setMode(onDemand)` don't touch launchd
+(`status` reports `installed: false, loaded: false`); only AlwaysOn needs macOS.
 
 ## Errors
 

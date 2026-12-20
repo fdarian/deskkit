@@ -247,3 +247,13 @@ accepts pre-read migrations instead of a folder path.
 - **A Bun socket `data` chunk is a reused buffer.** `port.ts` copies it (`new Uint8Array(chunk)`) before
   the frame decoder keeps or slices it, and `abort` settles the connection *before* `terminate()` since
   `terminate()` may fire the `close` handler synchronously and lose the failure reason.
+- **An on-demand daemon that nobody has dialed yet waits `max(idleTimeout, startTimeout)`, not
+  `idleTimeout`.** A daemon exists because a client is about to dial it, and that client polls for up
+  to `startTimeout`; with a shorter idle timeout the daemon would exit just before the client arrives,
+  and every respawn would lose the same race. The longer wait ends at the first admitted `'app'`
+  connection (`Lifecycle.everServed` in `serve.ts`); after that it is plain `idleTimeout`.
+- **`Daemon.make` must capture only `FileSystem`, `Path` and `Launchctl` from its context, never the
+  whole thing.** `makeDaemon` picks them with `Context.pick`; capturing everything would re-provide a
+  `Scope` from a caller that ran `Daemon.make` inside `Effect.scoped` to every `connect`, tying each
+  connection to that outer scope instead of the caller's. Closing a `connect` scope would then no
+  longer close the socket, so the daemon would never see the client leave and never idle out.
