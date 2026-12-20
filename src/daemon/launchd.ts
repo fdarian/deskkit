@@ -339,7 +339,8 @@ export const renderPlist = (job: LaunchdJob) => {
 
 /**
  * Stage + rename in the same directory, so launchd never reads a half-written
- * plist. The staging area is a scoped temp directory because
+ * plist. Written `0600`: it embeds the app's `env`, which may hold secrets, and
+ * launchd only requires the file not be group- or world-writable. The staging area is a scoped temp directory because
  * `makeTempFile` creates its file inside a directory of its own, which
  * `rename` would leave behind.
  */
@@ -356,7 +357,7 @@ export const writePlist = (job: LaunchdJob) =>
 			});
 			const staging = path.join(stagingDir, 'plist');
 			yield* fs.writeFileString(staging, renderPlist(job));
-			yield* fs.chmod(staging, 0o644);
+			yield* fs.chmod(staging, 0o600);
 			yield* fs.rename(staging, job.plistPath);
 		}),
 	).pipe(

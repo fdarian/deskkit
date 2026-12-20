@@ -170,7 +170,7 @@ describe('renderPlist', () => {
 
 describe('writePlist', () => {
 	it.effect(
-		'writes 0644 even under a restrictive umask, leaving no staging files',
+		'writes 0600 even under a restrictive umask, leaving no staging files',
 		() =>
 			withFake({}, (_fake, job) =>
 				Effect.gen(function* () {
@@ -178,7 +178,7 @@ describe('writePlist', () => {
 					yield* writePlist(job).pipe(
 						Effect.ensuring(Effect.sync(() => process.umask(previous))),
 					);
-					expect(statSync(job.plistPath).mode & 0o777).toBe(0o644);
+					expect(statSync(job.plistPath).mode & 0o777).toBe(0o600);
 					expect(readFileSync(job.plistPath, 'utf8')).toBe(renderPlist(job));
 					expect(readdirSync(dirname(job.plistPath))).toEqual([
 						`${label}.plist`,

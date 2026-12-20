@@ -169,7 +169,7 @@ describe.skipIf(!enabled)('launchd e2e', () => {
 					expect(job.pid).toEqual(Option.some(up.value.pid));
 
 					const info = yield* world.fs.stat(world.plistPath);
-					expect(info.mode & 0o777).toBe(0o644);
+					expect(info.mode & 0o777).toBe(0o600);
 
 					const status = yield* daemon.status;
 					expect(status.installed).toBe(true);
@@ -325,7 +325,7 @@ describe.skipIf(!enabled)('launchd e2e', () => {
 					expect(plist).toContain('<string>build-b</string>');
 					expect(plist).not.toContain('<string>build-a</string>');
 					const info = yield* world.fs.stat(world.plistPath);
-					expect(info.mode & 0o777).toBe(0o644);
+					expect(info.mode & 0o777).toBe(0o600);
 
 					// launchd's StandardOutPath: the old daemon logged its shutdown there.
 					expect(yield* world.readLog).toContain('daemon shutting down');

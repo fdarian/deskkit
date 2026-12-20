@@ -198,6 +198,9 @@ differently from an AlwaysOn one. Its environment is exactly `env`, plus `HOME` 
 client) and `DESKKIT_DAEMON_MODE` (both override a same-named key in `env`). **A daemon that
 shells out needs `PATH` in `env`** — there's none to inherit.
 
+`env` is written into the LaunchAgent plist, so the plist is created `0600` (launchd only requires that it not be
+group- or world-writable); a secret in `env` isn't readable by other users.
+
 The working directory is the runtime dir in both modes. stdout and stderr are appended to the log
 file, which is never rotated.
 

@@ -251,7 +251,9 @@ accepts pre-read migrations instead of a folder path.
 - **The plist's bytes must be deterministic.** `plistMatches` compares the installed file to a fresh
   render as a string, which is how `setMode(alwaysOn)` knows it can leave a running daemon alone. That
   rests on sorted env keys and no inherited environment (`spawn.ts` and the plist use exactly
-  `config.env` + `HOME` + `DESKKIT_DAEMON_MODE`). Don't fold the caller's `process.env` in.
+  `config.env` + `HOME` + `DESKKIT_DAEMON_MODE`). Don't fold the caller's `process.env` in. The plist is
+  written `0600` (it embeds `env`, possibly secrets); launchd loads it fine as long as it isn't
+  group/world-writable, and `DESKKIT_LAUNCHD_E2E=1` asserts that.
 - **`Bun.listen({ unix })` creates the socket `0755`, and the socket path caps at 103 bytes** (macOS
   `sun_path` is 104 with the NUL). `ensureRuntimeDir` makes the dir `0700` before anything binds (and refuses a symlink, via `lstat`, so
   a squatter's `/tmp/<name>-<uid>` link can't redirect it), and
