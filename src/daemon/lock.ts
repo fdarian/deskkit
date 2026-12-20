@@ -85,12 +85,20 @@ export interface HeldLock {
 
 const flockNonBlocking = (fd: number): 'acquired' | 'held' => {
 	const lib = libc();
-	if (lib.flock(fd, LOCK_EX | LOCK_NB) === 0) return 'acquired';
-	const errnoPointer = lib.errnoLocation();
-	if (errnoPointer === null) throw new Error('errno location was null');
-	const errno = read.i32(errnoPointer);
-	if (errno === lib.ewouldblock) return 'held';
-	throw new Error(`flock(fd ${fd}) failed with errno ${errno}`);
+	const attempt = (): 'acquired' | 'held' | number => {
+		if (lib.flock(fd, LOCK_EX | LOCK_NB) === 0) return 'acquired';
+		const errnoPointer = lib.errnoLocation();
+		if (errnoPointer === null) throw new Error('errno location was null');
+		const errno = read.i32(errnoPointer);
+		return errno === lib.ewouldblock ? 'held' : errno;
+	};
+	const first = attempt();
+	if (typeof first === 'string') return first;
+	// errno is read in a separate FFI call after `flock`, so the runtime can
+	// clobber it in between; one retry tells that apart from a real failure.
+	const second = attempt();
+	if (typeof second === 'string') return second;
+	throw new Error(`flock(fd ${fd}) failed with errno ${second}`);
 };
 
 /**
