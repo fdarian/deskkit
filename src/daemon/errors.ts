@@ -27,6 +27,18 @@ export class DaemonStartTimeout extends Schema.TaggedError<DaemonStartTimeout>()
 	},
 ) {}
 
+/** `control.lock` stayed held by another `connect`/`setMode` for `timeout`. */
+export class ControlLockTimeout extends Schema.TaggedError<ControlLockTimeout>()(
+	'ControlLockTimeout',
+	{ timeout: Schema.Duration },
+) {}
+
+/** The old daemon was still holding `daemon.lock` after `timeout`, so it never finished exiting. */
+export class DaemonStopTimeout extends Schema.TaggedError<DaemonStopTimeout>()(
+	'DaemonStopTimeout',
+	{ timeout: Schema.Duration },
+) {}
+
 /** The running daemon is a different build and this client may not (or could not) replace it. */
 export class DaemonBuildMismatch extends Schema.TaggedError<DaemonBuildMismatch>()(
 	'DaemonBuildMismatch',

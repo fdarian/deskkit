@@ -4,7 +4,7 @@ import * as BunServices from '@effect/platform-bun/BunServices';
 import { describe, expect, it } from '@effect/vitest';
 import {
 	Deferred,
-	type Duration,
+	Duration,
 	Effect,
 	Fiber,
 	FileSystem,
@@ -16,7 +16,7 @@ import {
 	type Scope,
 	SubscriptionRef,
 } from 'effect';
-import { resolveConfig } from '../src/daemon/config.ts';
+import { daemonExitTimeout, resolveConfig } from '../src/daemon/config.ts';
 import * as DaemonMode from '../src/daemon/DaemonMode.ts';
 import { UnsupportedPlatform } from '../src/daemon/errors.ts';
 import { probe } from '../src/daemon/handshake.ts';
@@ -26,10 +26,13 @@ import {
 	renderPlist,
 	writePlist,
 } from '../src/daemon/launchd.ts';
-import { shutdownAndWait } from '../src/daemon/lifecycle.ts';
+import {
+	controlLockTimeout,
+	shutdownAndWait,
+} from '../src/daemon/lifecycle.ts';
 import { releaseLock, tryLock } from '../src/daemon/lock.ts';
 import { applyMode, setMode, status } from '../src/daemon/mode.ts';
-import { homeDir } from '../src/daemon/paths.ts';
+import { ensureRuntimeDir, homeDir } from '../src/daemon/paths.ts';
 import {
 	keepAwake,
 	makeServeState,
@@ -746,10 +749,43 @@ describe('shutdownAndWait', () => {
 						const error = yield* shutdownAndWait(harness.config).pipe(
 							Effect.flip,
 						);
-						expect(error._tag).toBe('DaemonStartTimeout');
+						expect(error._tag).toBe('DaemonStopTimeout');
+						if (error._tag !== 'DaemonStopTimeout') return;
+						expect(Duration.toMillis(error.timeout)).toBe(
+							Duration.toMillis(daemonExitTimeout(harness.config)),
+						);
 					}),
 			),
 		// The daemon-exit wait now includes the fixed 5s unwind allowance.
+		10_000,
+	);
+});
+
+describe('setMode', () => {
+	it.live(
+		'is ControlLockTimeout, carrying the wait, when control.lock stays held',
+		() =>
+			scenario(
+				{ startTimeout: '300 millis', shutdownGrace: '100 millis' },
+				(harness) =>
+					Effect.gen(function* () {
+						yield* ensureRuntimeDir(harness.config.paths);
+						yield* Effect.acquireRelease(
+							tryLock(harness.config.paths.controlLockPath),
+							releaseLock,
+						);
+						const error = yield* setMode(
+							harness.config,
+							harness.state,
+							DaemonMode.onDemand('1 minute'),
+						).pipe(Effect.flip);
+						expect(error._tag).toBe('ControlLockTimeout');
+						if (error._tag !== 'ControlLockTimeout') return;
+						expect(Duration.toMillis(error.timeout)).toBe(
+							Duration.toMillis(controlLockTimeout(harness.config)),
+						);
+					}),
+			),
 		10_000,
 	);
 });

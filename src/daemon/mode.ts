@@ -16,7 +16,7 @@ import {
 } from './launchd.ts';
 import {
 	controlLockTimeout,
-	mapLockErrors,
+	mapControlLockErrors,
 	sendControlMessage,
 	shutdownAndWait,
 } from './lifecycle.ts';
@@ -212,6 +212,6 @@ export const setMode = (
 			config.paths.controlLockPath,
 			LOCK_RETRY_INTERVAL,
 			controlLockTimeout(config),
-		).pipe(mapLockErrors(config));
+		).pipe(mapControlLockErrors);
 		yield* applyMode(config, target);
 	}).pipe(Effect.scoped);

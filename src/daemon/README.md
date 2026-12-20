@@ -149,7 +149,8 @@ nothing).
 daemon is `DaemonNotRunning`. If a LaunchAgent plist is installed, `connect` starts the daemon
 through launchd instead of spawning it — which means AlwaysOn, whatever `ifNotRunning` says.
 
-Waiting on a starting daemon, or on a competing `connect`/`setMode`, ends in `DaemonStartTimeout`.
+Waiting on a starting daemon ends in `DaemonStartTimeout`; waiting on a competing `connect`/`setMode` ends in
+`ControlLockTimeout`, and waiting on an old daemon to exit in `DaemonStopTimeout`.
 A client that spawns the daemon respawns a child that exits before the socket is up, but gives up
 after the third such exit — once `daemon.lock` is free, i.e. no other daemon is booting — with a
 `DaemonStartTimeout` carrying the last child's `exitCode` / `signal`, instead of waiting out `startTimeout`.
@@ -254,7 +255,9 @@ All are `Schema.TaggedError`s exported from `deskkit/daemon`.
 | Error | When |
 |---|---|
 | `DaemonNotRunning` | `connect` with no `ifNotRunning` and nothing answering. |
-| `DaemonStartTimeout` | A started daemon never answered within `startTimeout` (or its spawned children exited three times first, the last one's `exitCode` / `signal` attached), an old daemon was still running after `shutdownGrace` + 5 seconds + `startTimeout`, or `control.lock` stayed held for that plus another `startTimeout`. |
+| `DaemonStartTimeout` | A started daemon never answered within `startTimeout`, or its spawned children exited three times first (the last one's `exitCode` / `signal` attached). |
+| `DaemonStopTimeout` | An old daemon was still running after `shutdownGrace` + 5 seconds + `startTimeout`; carries that `timeout`. |
+| `ControlLockTimeout` | `control.lock` stayed held for that plus another `startTimeout`; carries that `timeout`. |
 | `DaemonBuildMismatch` | See [Versions](#versions). |
 | `HandshakeError` | A peer answered the handshake wrongly or took over 5 seconds. |
 | `LaunchctlError` | `launchctl` failed to run or exited unexpectedly. |

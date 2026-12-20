@@ -15,7 +15,8 @@ import {
 } from './launchd.ts';
 import {
 	controlLockTimeout,
-	mapLockErrors,
+	mapControlLockErrors,
+	mapLockFileErrors,
 	shutdownAndWait,
 } from './lifecycle.ts';
 import {
@@ -130,7 +131,7 @@ const awaitUp = <E, R>(
 					Effect.flatMap(releaseLock),
 					Effect.as(true),
 					Effect.catchTag('LockHeld', () => Effect.succeed(false)),
-					mapLockErrors(config),
+					mapLockFileErrors,
 				);
 				if (!free) return;
 				return yield* new DaemonStartTimeout({
@@ -190,7 +191,7 @@ const startAndAwait = (
 					config.paths.controlLockPath,
 					LOCK_RETRY_INTERVAL,
 					controlLockTimeout(config),
-				).pipe(mapLockErrors(config));
+				).pipe(mapControlLockErrors);
 				const current = yield* attemptDial(config, scope).pipe(
 					Effect.asSome,
 					Effect.catchTag('DaemonUnreachable', () => Effect.succeedNone),
@@ -244,7 +245,7 @@ const replaceDaemon = (
 					config.paths.controlLockPath,
 					LOCK_RETRY_INTERVAL,
 					controlLockTimeout(config),
-				).pipe(mapLockErrors(config));
+				).pipe(mapControlLockErrors);
 				const current = yield* attemptDial(config, scope).pipe(
 					Effect.asSome,
 					Effect.catchTag('DaemonUnreachable', () => Effect.succeedNone),

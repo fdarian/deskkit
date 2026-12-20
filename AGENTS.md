@@ -103,7 +103,9 @@ their own subpaths.
   - `connect.ts`, `spawn.ts`, `lifecycle.ts` — the client: dial, start when `ifNotRunning` says to
     (`spawnDetached`, or launchd `kickstart` when a plist is installed), and the one-per-`connect`
     version replacement. `lifecycle.ts` holds what `connect` and `setMode` share
-    (`shutdownAndWait`, `controlLockTimeout`).
+    (`shutdownAndWait`, `controlLockTimeout`, and the lock-error mappers: waiting on `control.lock` times out as
+    `ControlLockTimeout`, waiting on `daemon.lock` as `DaemonStopTimeout`, each carrying the real duration;
+    `DaemonStartTimeout` is only the start/dial wait).
     `awaitUp` respawns a child that exited with no socket up, but stops at the third such exit and fails
     with `DaemonStartTimeout` (last `exitCode`/`signal`) — only if `daemon.lock` is free: a child that
     exited 0 because it lost the lock race to a still-booting daemon must not count against that daemon.

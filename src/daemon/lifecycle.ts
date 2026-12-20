@@ -1,6 +1,10 @@
 import { Duration, Effect } from 'effect';
 import { type DaemonConfig, daemonExitTimeout } from './config.ts';
-import { DaemonFileError, DaemonStartTimeout } from './errors.ts';
+import {
+	ControlLockTimeout,
+	DaemonFileError,
+	DaemonStopTimeout,
+} from './errors.ts';
 import { dial } from './handshake.ts';
 import {
 	LOCK_RETRY_INTERVAL,
@@ -12,29 +16,43 @@ import {
 import { ensureRuntimeDir } from './paths.ts';
 import { type ControlMessage, Shutdown } from './protocol.ts';
 
+const mapLockFileError = (error: LockFileError) =>
+	new DaemonFileError({
+		path: error.path,
+		operation: 'open lock file',
+		cause: error.cause,
+	});
+
 /**
- * A client-side lock wait that ran out is reported as the one timeout error
- * the public API has, and an unopenable lock file as the one filesystem error.
+ * An unopenable lock file is the one filesystem error the public API has, and
+ * a lock wait that ran out is reported as the timeout for what was waited on.
  */
-export const mapLockErrors =
-	(config: DaemonConfig) =>
+const mapLockErrors =
+	<T extends ControlLockTimeout | DaemonStopTimeout>(
+		toTimeout: (timeout: Duration.Duration) => T,
+	) =>
 	<A, R>(effect: Effect.Effect<A, LockTimeout | LockFileError, R>) =>
 		effect.pipe(
 			Effect.catchTags({
-				LockTimeout: () =>
-					Effect.fail(
-						new DaemonStartTimeout({ startTimeout: config.startTimeout }),
-					),
-				LockFileError: (error) =>
-					Effect.fail(
-						new DaemonFileError({
-							path: error.path,
-							operation: 'open lock file',
-							cause: error.cause,
-						}),
-					),
+				LockTimeout: (error) => Effect.fail(toTimeout(error.timeout)),
+				LockFileError: (error) => Effect.fail(mapLockFileError(error)),
 			}),
 		);
+
+/** For waiting on `control.lock`. */
+export const mapControlLockErrors = mapLockErrors(
+	(timeout) => new ControlLockTimeout({ timeout }),
+);
+
+/** For waiting on `daemon.lock` to be released by a daemon that is exiting. */
+export const mapDaemonExitLockErrors = mapLockErrors(
+	(timeout) => new DaemonStopTimeout({ timeout }),
+);
+
+/** For a one-shot `tryLock`, which can't time out. */
+export const mapLockFileErrors = <A, R>(
+	effect: Effect.Effect<A, LockFileError, R>,
+) => effect.pipe(Effect.mapError(mapLockFileError));
 
 /**
  * How long a client waits for `control.lock`. The holder may be mid-replace,
@@ -73,7 +91,7 @@ export const waitForDaemonGone = (config: DaemonConfig) =>
 		LOCK_RETRY_INTERVAL,
 		daemonExitTimeout(config),
 	).pipe(
-		mapLockErrors(config),
+		mapDaemonExitLockErrors,
 		Effect.flatMap((lock) => releaseLock(lock)),
 	);
 

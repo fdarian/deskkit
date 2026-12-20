@@ -2,11 +2,13 @@ export * as Daemon from './Daemon.ts';
 export * as DaemonMode from './DaemonMode.ts';
 export {
 	type BuildInfo,
+	ControlLockTimeout,
 	DaemonBuildMismatch,
 	DaemonFileError,
 	DaemonModeMissing,
 	DaemonNotRunning,
 	DaemonStartTimeout,
+	DaemonStopTimeout,
 	HandshakeError,
 	LaunchctlError,
 	SetModeInsideDaemon,
