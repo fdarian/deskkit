@@ -1,4 +1,4 @@
-import { Duration, Effect } from 'effect';
+import { Duration, Effect, Schedule } from 'effect';
 import { type DaemonConfig, daemonExitTimeout } from './config.ts';
 import {
 	ControlLockTimeout,
@@ -12,6 +12,7 @@ import {
 	type LockTimeout,
 	lockWithRetry,
 	releaseLock,
+	tryLock,
 } from './lock.ts';
 import { ensureRuntimeDir } from './paths.ts';
 import { type ControlMessage, Shutdown } from './protocol.ts';
@@ -100,10 +101,31 @@ export const waitForDaemonGone = (config: DaemonConfig) =>
  * `daemon.lock`, bounded by `daemonExitTimeout`. Nothing running is fine: there
  * is nothing to shut down. A daemon that is already on its way out (refusing
  * connections, lock still held) is waited for all the same.
+ *
+ * `Shutdown` is re-sent on every tick the lock is still held: a daemon that
+ * has claimed `daemon.lock` but not bound its socket yet refuses the first
+ * send and would otherwise be waited on until it idled out by itself. The
+ * re-sends ignore failures — a daemon mid-teardown may refuse or drop them.
  */
 export const shutdownAndWait = (config: DaemonConfig) =>
 	Effect.gen(function* () {
 		yield* ensureRuntimeDir(config.paths);
 		yield* sendControlMessage(config, new Shutdown());
-		yield* waitForDaemonGone(config);
+		const timeout = daemonExitTimeout(config);
+		const lock = yield* tryLock(config.paths.daemonLockPath).pipe(
+			Effect.tapErrorTag('LockHeld', () =>
+				Effect.ignore(sendControlMessage(config, new Shutdown())),
+			),
+			Effect.retry({
+				schedule: Schedule.spaced(LOCK_RETRY_INTERVAL).pipe(
+					Schedule.upTo({ duration: timeout }),
+				),
+				while: (error) => error._tag === 'LockHeld',
+			}),
+			Effect.catchTags({
+				LockHeld: () => Effect.fail(new DaemonStopTimeout({ timeout })),
+				LockFileError: (error) => Effect.fail(mapLockFileError(error)),
+			}),
+		);
+		yield* releaseLock(lock);
 	});

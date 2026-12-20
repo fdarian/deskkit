@@ -11,15 +11,17 @@ import {
 	Layer,
 	Option,
 	type Path,
+	Queue,
 	Ref,
 	Schedule,
 	type Scope,
+	Stream,
 	SubscriptionRef,
 } from 'effect';
 import { daemonExitTimeout, resolveConfig } from '../src/daemon/config.ts';
 import * as DaemonMode from '../src/daemon/DaemonMode.ts';
 import { UnsupportedPlatform } from '../src/daemon/errors.ts';
-import { probe } from '../src/daemon/handshake.ts';
+import { awaitHello, probe, sendReply } from '../src/daemon/handshake.ts';
 import {
 	Launchctl,
 	type LaunchdJob,
@@ -32,6 +34,11 @@ import {
 } from '../src/daemon/lifecycle.ts';
 import { releaseLock, tryLock } from '../src/daemon/lock.ts';
 import { applyMode, setMode, status } from '../src/daemon/mode.ts';
+import {
+	type DaemonConnection,
+	type DaemonSocketData,
+	daemonSocketHandlers,
+} from '../src/daemon/port.ts';
 import { ensureRuntimeDir, homeDir } from '../src/daemon/paths.ts';
 import {
 	keepAwake,
@@ -756,6 +763,64 @@ describe('shutdownAndWait', () => {
 				}),
 			),
 		timeout,
+	);
+
+	it.live(
+		'keeps sending Shutdown while the lock is held, reaching a daemon that binds late',
+		() =>
+			scenario(
+				{ startTimeout: '1 second', shutdownGrace: '1 second' },
+				(harness) =>
+					Effect.gen(function* () {
+						yield* ensureRuntimeDir(harness.config.paths);
+						// A daemon between claiming `daemon.lock` and binding its socket.
+						const held = yield* tryLock(harness.config.paths.daemonLockPath);
+						const waiting = yield* Effect.forkChild(
+							shutdownAndWait(harness.config),
+						);
+						yield* Effect.sleep('300 millis');
+
+						const incoming = yield* Queue.unbounded<DaemonConnection>();
+						yield* Effect.acquireRelease(
+							Effect.sync(() =>
+								Bun.listen({
+									unix: harness.config.paths.socketPath,
+									data: undefined as DaemonSocketData,
+									socket: daemonSocketHandlers((connection) => {
+										Queue.offerUnsafe(incoming, connection);
+									}),
+								}),
+							),
+							(listener) => Effect.sync(() => listener.stop(true)),
+						);
+						yield* Effect.forkScoped(
+							Stream.fromQueue(incoming).pipe(
+								Stream.runForEach((connection) =>
+									Effect.gen(function* () {
+										yield* awaitHello(connection);
+										yield* sendReply(connection, 'Ok', {
+											pid: process.pid,
+											build: harness.config.build,
+											mode: DaemonMode.onDemand('1 minute'),
+										});
+										yield* Stream.fromQueue(connection.control).pipe(
+											Stream.filter((message) => message._tag === 'Shutdown'),
+											Stream.runHead,
+										);
+										yield* releaseLock(held);
+									}).pipe(Effect.ignore, Effect.forkChild),
+								),
+							),
+						);
+
+						const exit = yield* Fiber.join(waiting).pipe(
+							Effect.timeout('3 seconds'),
+						);
+						expect(exit).toBeUndefined();
+					}),
+			),
+		// Without the re-send this waits out the full 7s daemon-exit timeout.
+		10_000,
 	);
 
 	it.live(
