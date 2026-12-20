@@ -97,7 +97,8 @@ their own subpaths.
     `daemon.lock` for its whole life, so a crashed daemon needs no stale-lock detection; clients hold
     `control.lock` briefly while restarting or reconfiguring it.
   - `serve.ts` — the daemon process: mode resolution, `daemon.lock` contention (a duplicate returns, an
-    AlwaysOn process displaces an OnDemand incumbent), `Bun.listen`, connection counting, idle exit,
+    AlwaysOn process displaces an OnDemand incumbent; a held lock whose owner doesn't answer yet — still
+    binding its socket — is re-attempted and re-probed on a schedule, not just waited on), `Bun.listen`, connection counting, idle exit,
     `keepAwake` holds, `Shutdown` with `shutdownGrace`.
   - `connect.ts`, `spawn.ts`, `lifecycle.ts` — the client: dial, start when `ifNotRunning` says to
     (`spawnDetached`, or launchd `kickstart` when a plist is installed), and the one-per-`connect`

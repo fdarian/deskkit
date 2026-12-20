@@ -9,6 +9,7 @@ import {
 	Option,
 	Queue,
 	Ref,
+	Schedule,
 	Stream,
 	SubscriptionRef,
 } from 'effect';
@@ -35,7 +36,7 @@ import {
 	type HeldLock,
 	LOCK_RETRY_INTERVAL,
 	type LockFileError,
-	type LockTimeout,
+	LockTimeout,
 	lockWithRetry,
 	releaseLock,
 	tryLock,
@@ -147,20 +148,25 @@ const incumbentOf = (config: DaemonConfig) =>
  * `None` when another daemon should keep the dir and this process should
  * simply return: a duplicate, or an OnDemand one up against anything. Only an
  * AlwaysOn process displaces an OnDemand incumbent.
+ *
+ * A held lock whose owner isn't answering yet is most likely a daemon still
+ * binding its socket, so the lock is re-attempted and the incumbent re-probed
+ * until one of them gives an answer, rather than waiting on the lock alone.
  */
 const claimDaemonLock = (config: DaemonConfig, mode: DaemonMode.DaemonMode) => {
 	const path = config.paths.daemonLockPath;
+	const exitTimeout = daemonExitTimeout(config);
 	const waitForLock = lockWithRetry(
 		path,
 		LOCK_RETRY_INTERVAL,
-		daemonExitTimeout(config),
+		exitTimeout,
 	).pipe(Effect.map(Option.some));
-	return tryLock(path).pipe(
+	const attempt = tryLock(path).pipe(
 		Effect.map(Option.some),
-		Effect.catchTag('LockHeld', () =>
+		Effect.catchTag('LockHeld', (held) =>
 			Effect.gen(function* () {
 				const incumbent = yield* incumbentOf(config);
-				if (Option.isNone(incumbent)) return yield* waitForLock;
+				if (Option.isNone(incumbent)) return yield* held;
 				if (
 					mode._tag === 'AlwaysOn' &&
 					incumbent.value.mode._tag === 'OnDemand'
@@ -170,6 +176,17 @@ const claimDaemonLock = (config: DaemonConfig, mode: DaemonMode.DaemonMode) => {
 				}
 				return Option.none<HeldLock>();
 			}),
+		),
+	);
+	return attempt.pipe(
+		Effect.retry({
+			schedule: Schedule.spaced(LOCK_RETRY_INTERVAL).pipe(
+				Schedule.upTo({ duration: exitTimeout }),
+			),
+			while: (error) => error._tag === 'LockHeld',
+		}),
+		Effect.catchTag('LockHeld', (held) =>
+			Effect.fail(new LockTimeout({ path: held.path, timeout: exitTimeout })),
 		),
 	);
 };

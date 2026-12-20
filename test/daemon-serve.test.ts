@@ -754,6 +754,63 @@ describe('serve lock contention', () => {
 			),
 	);
 
+	it.live(
+		'two OnDemand serves started together: the loser returns instead of timing out on the lock',
+		() =>
+			run(
+				Effect.gen(function* () {
+					const first = yield* makeDaemon({ startTimeout: '3 seconds' });
+					const modes = DaemonMode.onDemand('30 seconds');
+					const a = yield* startServe(first, modes);
+					const b = yield* startServe(
+						{ config: first.config, state: yield* makeServeState },
+						modes,
+					);
+					const finished = yield* Effect.raceFirst(
+						Fiber.await(a).pipe(Effect.as(a)),
+						Fiber.await(b).pipe(Effect.as(b)),
+					).pipe(Effect.timeoutOption('2 seconds'));
+					expect(Option.isSome(finished)).toBe(true);
+					if (Option.isSome(finished)) {
+						const exit = yield* Fiber.await(finished.value);
+						expect(Exit.isSuccess(exit)).toBe(true);
+					}
+					expect(Option.isSome(yield* probe(first.config))).toBe(true);
+				}),
+			),
+	);
+
+	it.live(
+		'AlwaysOn and OnDemand serves started together end with AlwaysOn serving',
+		() =>
+			run(
+				Effect.gen(function* () {
+					const first = yield* makeDaemon({ startTimeout: '3 seconds' });
+					const onDemand = yield* startServe(
+						first,
+						DaemonMode.onDemand('30 seconds'),
+					);
+					yield* startServe(
+						{ config: first.config, state: yield* makeServeState },
+						DaemonMode.alwaysOn,
+					);
+					const onDemandExit = yield* finishesWithin(onDemand, '3 seconds');
+					expect(
+						Option.isSome(onDemandExit) && Exit.isSuccess(onDemandExit.value),
+					).toBe(true);
+					const reported = yield* probe(first.config).pipe(
+						Effect.flatMap((reply) =>
+							Option.isSome(reply) && reply.value.mode._tag === 'AlwaysOn'
+								? Effect.void
+								: Effect.fail('AlwaysOn not serving yet'),
+						),
+						Effect.retry(poll),
+					);
+					expect(reported).toBeUndefined();
+				}),
+			),
+	);
+
 	it.live('takes over a stale socket file left by a dead daemon', () =>
 		run(
 			Effect.gen(function* () {
