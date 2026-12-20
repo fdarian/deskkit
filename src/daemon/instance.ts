@@ -1,9 +1,9 @@
 import type { Scope } from 'effect';
-import { Effect, type FileSystem, type Path } from 'effect';
+import { Context, Effect, FileSystem, Path } from 'effect';
 import { type DaemonOptions, resolveConfig } from './config.ts';
 import { type ConnectOptions, connect } from './connect.ts';
 import type * as DaemonMode from './DaemonMode.ts';
-import type { Launchctl } from './launchd.ts';
+import { Launchctl } from './launchd.ts';
 import { type DaemonStatus, setMode, status } from './mode.ts';
 import type { DaemonPort } from './port.ts';
 import {
@@ -45,9 +45,11 @@ export interface Daemon {
 
 export const makeDaemon = (options: DaemonOptions) =>
 	Effect.gen(function* () {
-		const services = yield* Effect.context<
+		// Picked, not the whole context: a `Scope` that happened to be in it would
+		// be provided to `connect` below and outlive the caller's own scope.
+		const services = (yield* Effect.context<
 			FileSystem.FileSystem | Path.Path | Launchctl
-		>();
+		>()).pipe(Context.pick(FileSystem.FileSystem, Path.Path, Launchctl));
 		const config = yield* resolveConfig(options);
 		const state = yield* makeServeState;
 		const daemon: Daemon = {
