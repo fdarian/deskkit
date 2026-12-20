@@ -16,7 +16,8 @@ export class DaemonNotRunning extends Schema.TaggedError<DaemonNotRunning>()(
 /**
  * A spawned or kickstarted daemon never answered a handshake within `startTimeout`,
  * or the children spawned for it kept exiting before they could (`exitCode` and
- * `signal` are how the last one ended; absent when it never launched).
+ * `signal` are how the last one ended; absent when it never launched, in which
+ * case `cause` is the spawn error).
  */
 export class DaemonStartTimeout extends Schema.TaggedError<DaemonStartTimeout>()(
 	'DaemonStartTimeout',
@@ -24,6 +25,7 @@ export class DaemonStartTimeout extends Schema.TaggedError<DaemonStartTimeout>()
 		startTimeout: Schema.Duration,
 		exitCode: Schema.optional(Schema.Number),
 		signal: Schema.optional(Schema.String),
+		cause: Schema.optional(Schema.Defect()),
 	},
 ) {}
 

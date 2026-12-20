@@ -138,6 +138,7 @@ const awaitUp = <E, R>(
 					startTimeout: config.startTimeout,
 					exitCode: exit.value.code,
 					signal: exit.value.signal,
+					cause: exit.value.error,
 				});
 			}
 			yield* Ref.set(starter, yield* respawn);

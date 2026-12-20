@@ -229,7 +229,7 @@ describe('connect', () => {
 	);
 
 	it.live(
-		'is DaemonStartTimeout when the program cannot be launched',
+		'is DaemonStartTimeout carrying the spawn error when the program cannot be launched',
 		() =>
 			scenario((world) =>
 				Effect.gen(function* () {
@@ -242,6 +242,8 @@ describe('connect', () => {
 						client.connect({ ifNotRunning: onDemand }),
 					).pipe(Effect.flip);
 					expect(error._tag).toBe('DaemonStartTimeout');
+					expect(error).toMatchObject({ cause: { code: 'ENOENT' } });
+					expect(error).toHaveProperty('exitCode', undefined);
 				}),
 			),
 		timeout,

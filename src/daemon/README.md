@@ -153,7 +153,7 @@ Waiting on a starting daemon ends in `DaemonStartTimeout`; waiting on a competin
 `ControlLockTimeout`, and waiting on an old daemon to exit in `DaemonStopTimeout`.
 A client that spawns the daemon respawns a child that exits before the socket is up, but gives up
 after the third such exit — once `daemon.lock` is free, i.e. no other daemon is booting — with a
-`DaemonStartTimeout` carrying the last child's `exitCode` / `signal`, instead of waiting out `startTimeout`.
+`DaemonStartTimeout` carrying the last child's `exitCode` / `signal` (or, when the program couldn't be launched at all — ENOENT, EACCES — the spawn error as `cause`), instead of waiting out `startTimeout`.
 
 deskkit doesn't depend on oRPC; the snippets are typechecked against `@orpc/client` and
 `@orpc/server` 2.0.0-beta.21.
@@ -255,7 +255,7 @@ All are `Schema.TaggedError`s exported from `deskkit/daemon`.
 | Error | When |
 |---|---|
 | `DaemonNotRunning` | `connect` with no `ifNotRunning` and nothing answering. |
-| `DaemonStartTimeout` | A started daemon never answered within `startTimeout`, or its spawned children exited three times first (the last one's `exitCode` / `signal` attached). |
+| `DaemonStartTimeout` | A started daemon never answered within `startTimeout`, or its spawned children exited three times first (the last one's `exitCode` / `signal`, or the spawn error as `cause`, attached). |
 | `DaemonStopTimeout` | An old daemon was still running after `shutdownGrace` + 5 seconds + `startTimeout`; carries that `timeout`. |
 | `ControlLockTimeout` | `control.lock` stayed held for that plus another `startTimeout`; carries that `timeout`. |
 | `DaemonBuildMismatch` | See [Versions](#versions). |

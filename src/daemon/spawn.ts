@@ -18,10 +18,14 @@ import {
 } from './errors.ts';
 import { ensureLogDir, ensureRuntimeDir, homeDir } from './paths.ts';
 
-/** How a spawned daemon ended; both are `undefined` when the program never launched. */
+/**
+ * How a spawned daemon ended. When the program never launched (ENOENT, EACCES),
+ * `code` and `signal` are `undefined` and `error` is why.
+ */
 export interface ChildExit {
 	readonly code: number | undefined;
 	readonly signal: string | undefined;
+	readonly error: Error | undefined;
 }
 
 /** A daemon this process started on its own. */
@@ -108,11 +112,12 @@ export const spawnDetached = (
 			markExited({
 				code: code ?? undefined,
 				signal: signal ?? undefined,
+				error: undefined,
 			}),
 		);
 		// An unlaunchable program (ENOENT) is reported here, asynchronously.
-		child.once('error', () =>
-			markExited({ code: undefined, signal: undefined }),
+		child.once('error', (error) =>
+			markExited({ code: undefined, signal: undefined, error }),
 		);
 		child.unref();
 		return {
