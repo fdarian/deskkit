@@ -892,6 +892,38 @@ describe('shutdownAndWait', () => {
 		// The daemon-exit wait now includes the fixed 5s unwind allowance.
 		10_000,
 	);
+
+	it.live(
+		'times out, rather than failing, when the daemon accepts but never answers',
+		() =>
+			scenario(
+				{ startTimeout: '300 millis', shutdownGrace: '100 millis' },
+				(harness) =>
+					Effect.gen(function* () {
+						yield* ensureRuntimeDir(harness.config.paths);
+						yield* Effect.acquireRelease(
+							tryLock(harness.config.paths.daemonLockPath),
+							releaseLock,
+						);
+						yield* Effect.acquireRelease(
+							Effect.sync(() =>
+								Bun.listen({
+									unix: harness.config.paths.socketPath,
+									data: undefined as DaemonSocketData,
+									socket: daemonSocketHandlers(() => {}),
+								}),
+							),
+							(listener) => Effect.sync(() => listener.stop(true)),
+						);
+						const error = yield* shutdownAndWait(harness.config).pipe(
+							Effect.flip,
+						);
+						expect(error._tag).toBe('DaemonStopTimeout');
+					}),
+			),
+		// Every send waits out the 5s handshake timeout.
+		30_000,
+	);
 });
 
 describe('setMode', () => {

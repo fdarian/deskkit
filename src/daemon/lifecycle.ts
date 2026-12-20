@@ -97,6 +97,19 @@ export const waitForDaemonGone = (config: DaemonConfig) =>
 	);
 
 /**
+ * Best-effort `Shutdown`: a daemon that accepts but never answers its
+ * handshake, or is mid-teardown, fails the send. That is only logged — the wait
+ * on `daemon.lock` is what decides whether the daemon went.
+ */
+const sendShutdown = (config: DaemonConfig) =>
+	sendControlMessage(config, new Shutdown()).pipe(
+		Effect.catchTag('HandshakeError', (error) =>
+			Effect.logDebug('Shutdown was not delivered', error),
+		),
+		Effect.ignore,
+	);
+
+/**
  * Asks the running daemon to shut down and returns once it has released
  * `daemon.lock`, bounded by `daemonExitTimeout`. Nothing running is fine: there
  * is nothing to shut down. A daemon that is already on its way out (refusing
@@ -104,18 +117,18 @@ export const waitForDaemonGone = (config: DaemonConfig) =>
  *
  * `Shutdown` is re-sent on every tick the lock is still held: a daemon that
  * has claimed `daemon.lock` but not bound its socket yet refuses the first
- * send and would otherwise be waited on until it idled out by itself. The
- * re-sends ignore failures — a daemon mid-teardown may refuse or drop them.
+ * send and would otherwise be waited on until it idled out by itself. Every
+ * send, the first included, ignores failures — a daemon mid-teardown may
+ * refuse or drop them, and one that never answers its handshake ends in
+ * `DaemonStopTimeout` like any other that never goes.
  */
 export const shutdownAndWait = (config: DaemonConfig) =>
 	Effect.gen(function* () {
 		yield* ensureRuntimeDir(config.paths);
-		yield* sendControlMessage(config, new Shutdown());
+		yield* sendShutdown(config);
 		const timeout = daemonExitTimeout(config);
 		const lock = yield* tryLock(config.paths.daemonLockPath).pipe(
-			Effect.tapErrorTag('LockHeld', () =>
-				Effect.ignore(sendControlMessage(config, new Shutdown())),
-			),
+			Effect.tapErrorTag('LockHeld', () => sendShutdown(config)),
 			Effect.retry({
 				schedule: Schedule.spaced(LOCK_RETRY_INTERVAL).pipe(
 					Schedule.upTo({ duration: timeout }),
