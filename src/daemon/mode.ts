@@ -130,6 +130,7 @@ const installAlwaysOn = (config: DaemonConfig, job: LaunchdJob) =>
 const toAlwaysOn = (config: DaemonConfig, options: ApplyModeOptions) =>
 	Effect.gen(function* () {
 		yield* requireMacOS;
+		yield* ensureLogDir(config.paths);
 		const job = yield* launchdJob(config);
 		const incumbent = yield* probe(config);
 		const alreadyAlwaysOn =

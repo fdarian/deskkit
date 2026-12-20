@@ -1,3 +1,4 @@
+import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as BunServices from '@effect/platform-bun/BunServices';
 import { describe, expect, it } from '@effect/vitest';
@@ -344,6 +345,25 @@ describe('setMode guards', () => {
 });
 
 describe('setMode to AlwaysOn', () => {
+	it.live.skipIf(!onDarwin)(
+		'creates the log dir when it only has to kickstart a current, loaded job',
+		() =>
+			scenario({}, (harness) =>
+				Effect.gen(function* () {
+					yield* installPlist(harness);
+					expect(yield* exists(dirname(harness.config.paths.logFile))).toBe(
+						false,
+					);
+					yield* setMode(harness.config, harness.state, alwaysOn);
+					expect(verbs(harness)).toEqual(['kickstart -k']);
+					expect(yield* exists(dirname(harness.config.paths.logFile))).toBe(
+						true,
+					);
+				}),
+			),
+		timeout,
+	);
+
 	it.live.skipIf(!onDarwin)(
 		'writes the plist before the running daemon is shut down, then reloads',
 		() =>
