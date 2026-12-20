@@ -15,7 +15,7 @@ import {
 } from 'effect';
 import { resolveConfig } from '../src/daemon/config.ts';
 import * as DaemonMode from '../src/daemon/DaemonMode.ts';
-import { dial, probe } from '../src/daemon/handshake.ts';
+import { dial, type HandshakeIntent, probe } from '../src/daemon/handshake.ts';
 import type { DaemonPort } from '../src/daemon/port.ts';
 import { SetMode, Shutdown } from '../src/daemon/protocol.ts';
 import {
@@ -81,11 +81,16 @@ const awaitServing = (daemon: Daemon) =>
 		Effect.retry(poll),
 	);
 
-const dialDaemon = (daemon: Daemon, buildId = daemon.config.build.buildId) =>
-	dial(daemon.config.paths.socketPath, {
-		buildId,
-		buildTime: daemon.config.build.buildTime,
-	});
+const dialDaemon = (
+	daemon: Daemon,
+	buildId = daemon.config.build.buildId,
+	intent: HandshakeIntent = 'app',
+) =>
+	dial(
+		daemon.config.paths.socketPath,
+		{ buildId, buildTime: daemon.config.build.buildTime },
+		intent,
+	);
 
 const timed = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
 	Effect.map(Effect.timed(effect), ([duration, value]) => ({
@@ -256,6 +261,51 @@ describe('serve idle exit', () => {
 				);
 			}),
 		),
+	);
+
+	it.live('does not count an Ok control connection as open', () =>
+		run(
+			Effect.gen(function* () {
+				const daemon = yield* makeDaemon();
+				const fiber = yield* startServe(
+					daemon,
+					DaemonMode.onDemand('200 millis'),
+				);
+				yield* awaitServing(daemon);
+				const dialed = yield* dialDaemon(
+					daemon,
+					daemon.config.build.buildId,
+					'control',
+				);
+				expect(dialed.reply._tag).toBe('Ok');
+				expect(Option.isSome(yield* finishesWithin(fiber, '1500 millis'))).toBe(
+					true,
+				);
+			}),
+		),
+	);
+
+	it.live(
+		'a probe loop faster than the idle timeout does not keep the daemon alive',
+		() =>
+			run(
+				Effect.gen(function* () {
+					const daemon = yield* makeDaemon();
+					const fiber = yield* startServe(
+						daemon,
+						DaemonMode.onDemand('400 millis'),
+					);
+					yield* awaitServing(daemon);
+					const prober = yield* Effect.forkChild(
+						probe(daemon.config).pipe(
+							Effect.repeat(Schedule.spaced('50 millis')),
+						),
+					);
+					const exit = yield* finishesWithin(fiber, '2 seconds');
+					expect(Option.isSome(exit) && Exit.isSuccess(exit.value)).toBe(true);
+					yield* Fiber.interrupt(prober);
+				}),
+			),
 	);
 
 	it.live('keepAwake holds the daemon past the timeout', () =>

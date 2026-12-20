@@ -122,7 +122,7 @@ const resolveMode = (fallback: DaemonMode.DaemonMode | undefined) =>
 
 /** Asks a running daemon to shut down; whatever it answers (or doesn't) is fine, `lockWithRetry` is the real wait. */
 const displaceIncumbent = (config: DaemonConfig) =>
-	dial(config.paths.socketPath, config.build).pipe(
+	dial(config.paths.socketPath, config.build, 'control').pipe(
 		Effect.flatMap((dialed) =>
 			dialed.connection.sendControl(new Shutdown()).pipe(Effect.orDie),
 		),
@@ -190,16 +190,23 @@ type Admission = 'refused' | 'counted' | 'uncounted';
  */
 const admit = (
 	lifecycle: SubscriptionRef.SubscriptionRef<Lifecycle>,
-	verdict: 'Ok' | 'Mismatch',
-) =>
-	SubscriptionRef.modify(
+	counts: boolean,
+): Effect.Effect<Admission> => {
+	// `modify` notifies subscribers even when the state is unchanged, which
+	// would restart the idle timer, so connections that don't count only read.
+	if (!counts) {
+		return SubscriptionRef.get(lifecycle).pipe(
+			Effect.map((state) => (state.closing ? 'refused' : 'uncounted')),
+		);
+	}
+	return SubscriptionRef.modify(
 		lifecycle,
-		(state): readonly [Admission, Lifecycle] => {
-			if (state.closing) return ['refused', state];
-			if (verdict === 'Mismatch') return ['uncounted', state];
-			return ['counted', { ...state, open: state.open + 1 }];
-		},
+		(state): readonly [Admission, Lifecycle] =>
+			state.closing
+				? ['refused', state]
+				: ['counted', { ...state, open: state.open + 1 }],
 	);
+};
 
 /** Whether idle exit should proceed: nobody connected, nothing held, not already closing. */
 const claimIdleExit = (
@@ -294,7 +301,7 @@ const runDaemon = <R>(
 				const verdict =
 					hello.buildId === config.build.buildId ? 'Ok' : 'Mismatch';
 				yield* Effect.acquireUseRelease(
-					admit(lifecycle, verdict),
+					admit(lifecycle, verdict === 'Ok' && hello.intent === 'app'),
 					(admission) =>
 						Effect.gen(function* () {
 							if (admission === 'refused') return;

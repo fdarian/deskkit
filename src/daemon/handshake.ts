@@ -31,6 +31,8 @@ export class DaemonUnreachable extends Schema.TaggedError<DaemonUnreachable>()(
 
 export type HandshakeReply = Ok | Mismatch;
 
+export type HandshakeIntent = Hello['intent'];
+
 /** What a daemon reports about itself in `Ok` and `Mismatch`. */
 export interface DaemonIdentity {
 	readonly pid: number;
@@ -50,12 +52,14 @@ const timedOut = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
 export const clientHandshake = (
 	connection: DaemonConnection,
 	build: BuildInfo,
+	intent: HandshakeIntent,
 ): Effect.Effect<HandshakeReply, HandshakeError | DaemonUnreachable> =>
 	Effect.gen(function* () {
 		yield* connection
 			.sendControl(
 				new Hello({
 					protocol: 1,
+					intent,
 					buildId: build.buildId,
 					buildTime: build.buildTime,
 				}),
@@ -172,18 +176,19 @@ export interface Dialed {
 export const dial = (
 	socketPath: string,
 	build: BuildInfo,
+	intent: HandshakeIntent,
 ): Effect.Effect<Dialed, HandshakeError | DaemonUnreachable, Scope.Scope> =>
 	Effect.gen(function* () {
 		const connection = yield* connectSocket(socketPath);
-		const reply = yield* clientHandshake(connection, build);
+		const reply = yield* clientHandshake(connection, build, intent);
 		return { connection, reply };
 	});
 
-/** One short-lived handshake: `None` when nothing is serving. */
+/** One short-lived `'control'` handshake: never counted by the daemon, so it can't keep it awake. `None` when nothing is serving. */
 export const probe = (
 	config: DaemonConfig,
 ): Effect.Effect<Option.Option<HandshakeReply>, HandshakeError> =>
-	dial(config.paths.socketPath, config.build).pipe(
+	dial(config.paths.socketPath, config.build, 'control').pipe(
 		Effect.map((dialed) => Option.some(dialed.reply)),
 		Effect.catchTag('DaemonUnreachable', () => Effect.succeedNone),
 		Effect.scoped,

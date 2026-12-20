@@ -3,6 +3,8 @@ import * as DaemonMode from './DaemonMode.ts';
 
 export class Hello extends Schema.TaggedClass<Hello>()('Hello', {
 	protocol: Schema.Literal(1),
+	/** Only `'app'` connections count as open (and keep an OnDemand daemon awake); `'control'` ones are status probes and Shutdown/SetMode senders. */
+	intent: Schema.Literals(['app', 'control']),
 	buildId: Schema.String,
 	buildTime: Schema.Number,
 }) {}

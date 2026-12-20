@@ -94,7 +94,7 @@ describe('control messages', () => {
 		Effect.gen(function* () {
 			const mode = DaemonMode.onDemand('5 seconds');
 			for (const message of [
-				new Hello({ protocol: 1, buildId: 'b', buildTime: 1 }),
+				new Hello({ protocol: 1, intent: 'app', buildId: 'b', buildTime: 1 }),
 				new Ok({ pid: 42, buildId: 'b', buildTime: 1, mode }),
 				new Mismatch({
 					pid: 42,

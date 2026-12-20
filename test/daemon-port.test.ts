@@ -198,7 +198,7 @@ describe('DaemonPort over a unix socket', () => {
 		Effect.gen(function* () {
 			const pair = yield* connectedPair;
 			yield* pair.client.sendControl(
-				new Hello({ protocol: 1, buildId: 'b', buildTime: 1 }),
+				new Hello({ protocol: 1, intent: 'app', buildId: 'b', buildTime: 1 }),
 			);
 			yield* pair.client.sendControl(new Ping());
 
