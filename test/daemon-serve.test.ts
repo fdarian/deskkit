@@ -169,6 +169,25 @@ describe('serve handshake', () => {
 			),
 	);
 
+	it.live(
+		'makes the socket 0600 even in a group- and world-accessible runtime dir',
+		() =>
+			run(
+				Effect.gen(function* () {
+					const fs = yield* FileSystem.FileSystem;
+					const runtimeDir = yield* fs.makeTempDirectoryScoped({
+						prefix: 'dks-',
+					});
+					yield* fs.chmod(runtimeDir, 0o777);
+					const daemon = yield* makeDaemon({ runtimeDir });
+					yield* startServe(daemon, DaemonMode.onDemand('10 seconds'));
+					yield* awaitServing(daemon);
+					const info = yield* fs.stat(daemon.config.paths.socketPath);
+					expect(info.mode & 0o777).toBe(0o600);
+				}),
+			),
+	);
+
 	it.live('hands an Ok connection to onConnection with a working port', () =>
 		run(
 			Effect.gen(function* () {

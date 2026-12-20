@@ -295,6 +295,19 @@ const runDaemon = <R>(
 			}),
 			(bound) => Effect.sync(() => bound.stop(true)),
 		);
+		// Bun creates the socket per the umask, and it has no peer auth: in a
+		// caller-supplied runtime dir that others can enter, the mode is the
+		// only gate.
+		yield* fs.chmod(socketPath, 0o600).pipe(
+			Effect.mapError(
+				(cause) =>
+					new DaemonFileError({
+						path: socketPath,
+						operation: 'chmod socket',
+						cause,
+					}),
+			),
+		);
 
 		const beginStop = Effect.andThen(
 			SubscriptionRef.update(lifecycle, (current) => ({

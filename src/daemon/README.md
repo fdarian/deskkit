@@ -221,7 +221,7 @@ it lives (so a crash frees it, with no stale-lock detection); and `control.lock`
 clients that restart or reconfigure the daemon. The module creates the runtime dir `0700`. It also tightens an existing one it owns with looser
 permissions, so the socket is never reachable by other users — but only the default location. A
 `paths.runtimeDir` you supply keeps its permissions if it already exists (you may have shared it on
-purpose; a missing one is still created `0700`). A directory owned by someone else, or a symlink (even to a directory of yours), is `UnsafeRuntimeDir`, default or not. The log file's directory is created before
+purpose; a missing one is still created `0700`). Either way `serve` sets `daemon.sock` itself to `0600` once it is listening — the socket does no peer authentication, so in a shared directory the file mode is the only gate. A directory owned by someone else, or a symlink (even to a directory of yours), is `UnsafeRuntimeDir`, default or not. The log file's directory is created before
 any spawn or launchd load.
 
 ## Versions
