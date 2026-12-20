@@ -15,6 +15,11 @@ export interface FakeLaunchctlOptions {
 	 * SIGTERM its process: a test stops the daemon it stands in for here.
 	 */
 	readonly onBootout?: (label: string) => Effect.Effect<void>;
+	/**
+	 * Runs when `bootstrap` or `kickstart` starts the job's process, where real
+	 * launchd would exec it: a test starts the daemon it stands in for here.
+	 */
+	readonly onStart?: (label: string) => Effect.Effect<void>;
 }
 
 /**
@@ -46,6 +51,9 @@ export const makeFakeLaunchctl = (options?: FakeLaunchctlOptions) => {
 		}
 		return arg;
 	};
+
+	const started = (label: string) =>
+		(options?.onStart?.(label) ?? Effect.void).pipe(Effect.andThen(result(0)));
 
 	const labelOf = (target: string) => target.split('/').slice(2).join('/');
 
@@ -94,7 +102,7 @@ export const makeFakeLaunchctl = (options?: FakeLaunchctlOptions) => {
 				}
 				loaded.add(label);
 				running.set(label, nextPid++);
-				return result(0);
+				return started(label);
 			}
 			case 'kickstart': {
 				const kill = rest[0] === '-k';
@@ -102,8 +110,9 @@ export const makeFakeLaunchctl = (options?: FakeLaunchctlOptions) => {
 				if (!loaded.has(label)) {
 					return result(113, '', 'Could not find service');
 				}
-				if (kill || !running.has(label)) running.set(label, nextPid++);
-				return result(0);
+				if (!kill && running.has(label)) return result(0);
+				running.set(label, nextPid++);
+				return started(label);
 			}
 			default:
 				return result(64, '', `unknown subcommand ${subcommand}`);

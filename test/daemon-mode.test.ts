@@ -19,6 +19,7 @@ import {
 	SubscriptionRef,
 } from 'effect';
 import { daemonExitTimeout, resolveConfig } from '../src/daemon/config.ts';
+import { connect } from '../src/daemon/connect.ts';
 import * as DaemonMode from '../src/daemon/DaemonMode.ts';
 import { UnsupportedPlatform } from '../src/daemon/errors.ts';
 import { awaitHello, probe, sendReply } from '../src/daemon/handshake.ts';
@@ -99,6 +100,8 @@ interface HarnessOptions {
 	readonly shutdownGrace?: Duration.Input;
 	readonly loaded?: ReadonlyArray<string>;
 	readonly onBootout?: (label: string) => Effect.Effect<void>;
+	/** How long a job launchd starts takes to answer; none by default. */
+	readonly bootLag?: Duration.Input;
 }
 
 /**
@@ -132,9 +135,26 @@ const makeHarness = (options: HarnessOptions = {}) =>
 			shutdownGrace: options.shutdownGrace ?? '2 seconds',
 			paths,
 		});
+		const scope = yield* Effect.scope;
+		const services = yield* Effect.context<FileSystem.FileSystem | Path.Path>();
 		const fake = makeFakeLaunchctl({
 			loaded: options.loaded,
 			onBootout: options.onBootout,
+			// What launchd's RunAtLoad does: the loaded job comes up as an AlwaysOn daemon.
+			onStart: () =>
+				Effect.sleep(options.bootLag ?? 0).pipe(
+					Effect.andThen(makeServeState),
+					Effect.flatMap((state) =>
+						serve(config, state, {
+							onConnection: () => Effect.void,
+							mode: DaemonMode.alwaysOn,
+						}),
+					),
+					Effect.ignore,
+					Effect.provideContext(services),
+					Effect.forkIn(scope),
+					Effect.asVoid,
+				),
 		});
 		const state = yield* makeServeState;
 		yield* Effect.addFinalizer(() =>
@@ -456,6 +476,30 @@ describe('setMode to AlwaysOn', () => {
 					expect(yield* exists(harness.config.paths.plistPath)).toBe(false);
 					expect(verbs(harness)).toEqual([]);
 					expect(yield* probePid(harness)).toEqual(pidBefore);
+				}),
+			),
+		timeout,
+	);
+
+	it.live.skipIf(!onDarwin)(
+		'holds control.lock until the job answers, so a racing connect does not kickstart -k it',
+		() =>
+			scenario({ bootLag: '600 millis' }, (harness) =>
+				Effect.gen(function* () {
+					const switching = yield* Effect.forkChild(
+						setMode(harness.config, harness.state, alwaysOn),
+					);
+					yield* eventually(Effect.sync(() => harness.fake.loaded.has(label)));
+					yield* Effect.scoped(
+						connect(harness.config, {
+							ifNotRunning: DaemonMode.onDemand('1 minute'),
+						}),
+					);
+					yield* Fiber.join(switching);
+					expect(
+						harness.fake.calls.filter((call) => call.startsWith('kickstart')),
+					).toEqual([]);
+					expect(yield* probeMode(harness)).toEqual(Option.some(alwaysOn));
 				}),
 			),
 		timeout,

@@ -8,6 +8,7 @@ import {
 	Layer,
 	Option,
 	type Path,
+	Schedule,
 	type Scope,
 } from 'effect';
 import { type DaemonOptions, resolveConfig } from '../src/daemon/config.ts';
@@ -22,6 +23,7 @@ import {
 import { shutdownAndWait } from '../src/daemon/lifecycle.ts';
 import { releaseLock, tryLock } from '../src/daemon/lock.ts';
 import { homeDir } from '../src/daemon/paths.ts';
+import { makeServeState, serve } from '../src/daemon/serve.ts';
 import { spawnDetached } from '../src/daemon/spawn.ts';
 import { makeFakeLaunchctl } from './support/fake-launchctl.ts';
 
@@ -29,6 +31,7 @@ const fixture = fileURLToPath(
 	new URL('./fixtures/daemon-mode/daemon.ts', import.meta.url),
 );
 const timeout = 30_000;
+const onDarwin = process.platform === 'darwin';
 
 interface Build {
 	readonly buildId: string;
@@ -473,6 +476,111 @@ describe('connect with a LaunchAgent installed', () => {
 							call.startsWith('kickstart -k'),
 						),
 					).toHaveLength(1);
+				}),
+			),
+		timeout,
+	);
+});
+
+describe('replacing an AlwaysOn daemon', () => {
+	it.live.skipIf(!onDarwin)(
+		'holds control.lock until the new daemon answers, so no racing client kickstarts -k it',
+		() =>
+			scenario((world) =>
+				Effect.gen(function* () {
+					const scope = yield* Effect.scope;
+					const services = yield* Effect.context<
+						FileSystem.FileSystem | Path.Path
+					>();
+					const newer = yield* resolveConfig({
+						name: world.name,
+						buildId: buildB.buildId,
+						buildTime: buildB.buildTime,
+						command: world.config.command,
+						env: world.config.env,
+						paths: {
+							runtimeDir: world.config.paths.runtimeDir,
+							logFile: world.config.paths.logFile,
+							launchAgentsDir: world.config.paths.launchAgentsDir,
+						},
+					});
+					const startServing = (config: typeof newer, lag: Duration.Input) =>
+						Effect.sleep(lag).pipe(
+							Effect.andThen(makeServeState),
+							Effect.flatMap((state) =>
+								serve(config, state, {
+									onConnection: () => Effect.void,
+									mode: DaemonMode.alwaysOn,
+								}),
+							),
+							Effect.ignore,
+							Effect.provideContext(services),
+							Effect.forkIn(scope),
+						);
+
+					// AlwaysOn build A, as launchd would be running it.
+					yield* writePlist({
+						label: world.config.label,
+						plistPath: world.config.paths.plistPath,
+						command: world.config.command,
+						env: world.config.env,
+						home: yield* homeDir,
+						runtimeDir: world.config.paths.runtimeDir,
+						logFile: world.config.paths.logFile,
+					});
+					world.launchctl.loaded.add(world.config.label);
+					world.launchctl.running.set(world.config.label, 4242);
+					yield* startServing(world.config, 0);
+					yield* Effect.gen(function* () {
+						const probe = yield* world.client({ build: buildA });
+						yield* runningOf(probe);
+					}).pipe(
+						Effect.retry({
+							times: 100,
+							schedule: Schedule.spaced('20 millis'),
+						}),
+					);
+					world.launchctl.calls.length = 0;
+
+					// A bootstrapped job takes 600ms to answer.
+					const launching = Layer.succeed(
+						Launchctl,
+						Launchctl.of({
+							run: (args) =>
+								Effect.gen(function* () {
+									const inner = yield* Launchctl;
+									const result = yield* inner.run(args);
+									if (args[0] === 'bootstrap') {
+										yield* startServing(newer, '600 millis');
+									}
+									return result;
+								}).pipe(Effect.provide(world.launchctl.layer)),
+						}),
+					);
+					const clients = yield* Effect.forEach(Array.from({ length: 4 }), () =>
+						world.client({ build: buildB }, launching),
+					);
+					yield* Effect.forEach(
+						clients,
+						(client) =>
+							Effect.scoped(client.connect({ ifNotRunning: onDemand })),
+						{ concurrency: 'unbounded' },
+					);
+					expect(
+						world.launchctl.calls.filter((call) =>
+							call.startsWith('kickstart'),
+						),
+					).toEqual([]);
+					expect(
+						world.launchctl.calls.filter((call) =>
+							call.startsWith('bootstrap'),
+						),
+					).toHaveLength(1);
+					const running = yield* runningOf(
+						clients[0] as (typeof clients)[number],
+					);
+					expect(running.buildId).toBe('build-b');
+					expect(running.mode._tag).toBe('AlwaysOn');
 				}),
 			),
 		timeout,

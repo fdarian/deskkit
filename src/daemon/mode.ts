@@ -1,7 +1,11 @@
-import { Effect, Option, Ref } from 'effect';
+import { Effect, Option, Ref, Schedule } from 'effect';
 import type { DaemonConfig } from './config.ts';
 import type * as DaemonMode from './DaemonMode.ts';
-import { SetModeInsideDaemon, UnsupportedPlatform } from './errors.ts';
+import {
+	DaemonStartTimeout,
+	SetModeInsideDaemon,
+	UnsupportedPlatform,
+} from './errors.ts';
 import { type HandshakeReply, probe } from './handshake.ts';
 import {
 	inspect,
@@ -197,6 +201,28 @@ export const applyMode = (
 		: toOnDemand(config, target);
 
 /**
+ * Polls until something answers a handshake, up to `startTimeout`. Under
+ * `control.lock`, so that a `connect` queued behind `setMode` finds the job
+ * booted rather than taking it for dead and `kickstart -k`ing it.
+ */
+const awaitAnswering = (config: DaemonConfig) =>
+	probe(config).pipe(
+		Effect.repeat({
+			schedule: Schedule.spaced(LOCK_RETRY_INTERVAL).pipe(
+				Schedule.upTo({ duration: config.startTimeout }),
+			),
+			until: Option.isSome,
+		}),
+		Effect.flatMap((reply) =>
+			Option.isSome(reply)
+				? Effect.void
+				: Effect.fail(
+						new DaemonStartTimeout({ startTimeout: config.startTimeout }),
+					),
+		),
+	);
+
+/**
  * Client-only; drops the connections of a daemon that has to be restarted for
  * the change (any AlwaysOn⇄OnDemand switch) and interrupts its `keepAwake`
  * work after `shutdownGrace`.
@@ -216,4 +242,7 @@ export const setMode = (
 			controlLockTimeout(config),
 		).pipe(mapControlLockErrors);
 		yield* applyMode(config, target);
+		// The lock is held until the loaded job answers: `applyMode` returns as
+		// soon as launchd has it, while it is still booting.
+		if (target._tag === 'AlwaysOn') yield* awaitAnswering(config);
 	}).pipe(Effect.scoped);

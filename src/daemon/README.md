@@ -180,7 +180,7 @@ awake.
 
 | Target | Effect |
 |---|---|
-| `AlwaysOn` | Writes the plist, stops any running daemon, then loads the job into launchd. A daemon already AlwaysOn under an identical plist is left alone. macOS only — elsewhere `UnsupportedPlatform`. |
+| `AlwaysOn` | Writes the plist, stops any running daemon, then loads the job into launchd and waits up to `startTimeout` for it to answer (`DaemonStartTimeout` if it doesn't). A daemon already AlwaysOn under an identical plist is left alone. macOS only — elsewhere `UnsupportedPlatform`. |
 | `OnDemand`, on-demand daemon running | Sends the new timeout to the running daemon. Same pid, no dropped clients, and the idle clock restarts under the new timeout. |
 | `OnDemand`, from AlwaysOn | Shuts a running daemon down first (`Shutdown`, so `keepAwake` work gets `shutdownGrace`), then unloads the job and deletes the plist; if a daemon was running, starts a fresh unmanaged on-demand one with the new timeout. |
 | `OnDemand`, nothing running or installed | Does nothing. The timeout reaches the daemon through the next `connect`'s `ifNotRunning`. |
@@ -190,7 +190,7 @@ and interrupts `keepAwake` work once `shutdownGrace` runs out. Only OnDemand →
 reaches an AlwaysOn daemon is ignored (and logged), since a launchd-managed daemon that idle-exits
 cleanly isn't restarted.
 
-`setMode` and the `connect` paths that restart a daemon serialize on `control.lock`.
+`setMode` and the `connect` paths that restart a daemon serialize on `control.lock`, and keep it until the new daemon answers — a client that got in earlier would find a booting daemon refusing connections, take it for dead, and `kickstart -k` it.
 
 ## Environment and working directory
 

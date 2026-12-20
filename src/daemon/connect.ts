@@ -229,7 +229,10 @@ const respawnKeepingMode = (
 /**
  * The one replacement a `connect` is allowed. Under `control.lock`, so that
  * of several newer clients that all saw the old daemon only the first
- * restarts it; the rest find it already `Ok` on re-handshake.
+ * restarts it; the rest find it already `Ok` on re-handshake. The lock is
+ * held until the new daemon answers, not just until it is started: a client
+ * that got in earlier would find a booting daemon refusing connections, take
+ * it for dead, and `kickstart -k` it.
  */
 const replaceDaemon = (
 	config: DaemonConfig,
@@ -240,7 +243,7 @@ const replaceDaemon = (
 	Effect.gen(function* () {
 		yield* requireNewer(config, seen);
 		yield* ensureRuntimeDir(config.paths);
-		const restarted = yield* Effect.scoped(
+		const answer = yield* Effect.scoped(
 			Effect.gen(function* () {
 				yield* lockScoped(
 					config.paths.controlLockPath,
@@ -257,26 +260,24 @@ const replaceDaemon = (
 						return yield* new DaemonNotRunning();
 					}
 					const mode = options.ifNotRunning;
-					return {
-						_tag: 'Restarted' as const,
-						starter: yield* startDaemon(config, mode),
-						respawn: startDaemon(config, mode),
-					};
+					return yield* awaitUp(
+						config,
+						scope,
+						yield* startDaemon(config, mode),
+						startDaemon(config, mode),
+					);
 				}
 				if (current.value._tag === 'Up') return current.value;
 				yield* requireNewer(config, current.value.reply);
 				const mode = current.value.reply.mode;
-				return {
-					_tag: 'Restarted' as const,
-					starter: yield* restartDaemon(config, mode),
-					respawn: respawnKeepingMode(config, mode),
-				};
+				return yield* awaitUp(
+					config,
+					scope,
+					yield* restartDaemon(config, mode),
+					respawnKeepingMode(config, mode),
+				);
 			}),
 		);
-		const answer =
-			restarted._tag === 'Up'
-				? restarted
-				: yield* awaitUp(config, scope, restarted.starter, restarted.respawn);
 		if (answer._tag === 'Up') return answer;
 		return yield* new DaemonBuildMismatch({
 			client: config.build,
