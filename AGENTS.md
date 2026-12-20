@@ -1,7 +1,7 @@
 # deskkit
 
-Toolkit of utilities shared across Tauri+Bun-sidecar desktop apps. Ships raw
-TypeScript, no build step — every consumer is Bun, and `exports` point directly at `./src/**/*.ts`.
+Toolkit of utilities for building software that runs on a personal computer: Tauri apps, Bun
+sidecars, and CLIs. Ships raw TypeScript, no build step — every consumer is Bun, and `exports` point directly at `./src/**/*.ts`.
 Consumed as a git dependency, not published to a registry. The name is deliberately generic:
 SQLite/Drizzle plumbing (`sqlite`) and the sidecar boot handshake/lock (`sidecar`) are the first
 two modules; more land later under their own subpaths.

@@ -1,6 +1,6 @@
 # deskkit
 
-Shared utilities for Tauri+Bun-sidecar desktop apps.
+Shared utilities for building software that runs on a personal computer: Tauri apps, Bun sidecars, and CLIs.
 
 A `bun build --compile` sidecar ships as one binary with no `drizzle/` folder on disk, so drizzle's
 folder-based `migrate()` can't run at startup. deskkit's `sqlite` module solves that once — an Effect
