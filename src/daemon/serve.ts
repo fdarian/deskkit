@@ -29,6 +29,7 @@ import {
 } from './handshake.ts';
 import {
 	type HeldLock,
+	LOCK_RETRY_INTERVAL,
 	type LockFileError,
 	type LockTimeout,
 	lockWithRetry,
@@ -43,8 +44,6 @@ import {
 	daemonSocketHandlers,
 } from './port.ts';
 import { type ControlMessage, Shutdown } from './protocol.ts';
-
-const LOCK_RETRY_INTERVAL = Duration.millis(50);
 
 /** After `shutdownGrace`, how long interrupted `keepAwake` work gets to unwind before `serve` returns anyway. */
 const INTERRUPTED_HOLDS_UNWIND = Duration.seconds(5);

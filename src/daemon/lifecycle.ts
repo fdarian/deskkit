@@ -3,6 +3,7 @@ import type { DaemonConfig } from './config.ts';
 import { DaemonFileError, DaemonStartTimeout } from './errors.ts';
 import { dial } from './handshake.ts';
 import {
+	LOCK_RETRY_INTERVAL,
 	type LockFileError,
 	type LockTimeout,
 	lockWithRetry,
@@ -10,8 +11,6 @@ import {
 } from './lock.ts';
 import { ensureRuntimeDir } from './paths.ts';
 import { type ControlMessage, Shutdown } from './protocol.ts';
-
-export const LOCK_RETRY_INTERVAL = Duration.millis(50);
 
 /**
  * A client-side lock wait that ran out is reported as the one timeout error

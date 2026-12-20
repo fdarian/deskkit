@@ -15,11 +15,10 @@ import {
 } from './launchd.ts';
 import {
 	controlLockTimeout,
-	LOCK_RETRY_INTERVAL,
 	mapLockErrors,
 	shutdownAndWait,
 } from './lifecycle.ts';
-import { lockScoped } from './lock.ts';
+import { LOCK_RETRY_INTERVAL, lockScoped } from './lock.ts';
 import { applyMode } from './mode.ts';
 import { ensureLogDir, ensureRuntimeDir } from './paths.ts';
 import type { DaemonConnection } from './port.ts';

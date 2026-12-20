@@ -15,12 +15,11 @@ import {
 } from './launchd.ts';
 import {
 	controlLockTimeout,
-	LOCK_RETRY_INTERVAL,
 	mapLockErrors,
 	sendControlMessage,
 	shutdownAndWait,
 } from './lifecycle.ts';
-import { lockScoped } from './lock.ts';
+import { LOCK_RETRY_INTERVAL, lockScoped } from './lock.ts';
 import { ensureLogDir, ensureRuntimeDir, homeDir } from './paths.ts';
 import { SetMode } from './protocol.ts';
 import type { ServeState } from './serve.ts';

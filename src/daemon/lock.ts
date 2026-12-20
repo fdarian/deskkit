@@ -2,6 +2,9 @@ import { dlopen, FFIType, read } from 'bun:ffi';
 import { closeSync, openSync } from 'node:fs';
 import { Duration, Effect, Schedule, Schema } from 'effect';
 
+/** How often a waiting process re-attempts a held lock. */
+export const LOCK_RETRY_INTERVAL = Duration.millis(50);
+
 const LOCK_EX = 2;
 const LOCK_NB = 4;
 
