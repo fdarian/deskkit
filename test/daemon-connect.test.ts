@@ -12,6 +12,7 @@ import {
 } from 'effect';
 import { type DaemonOptions, resolveConfig } from '../src/daemon/config.ts';
 import * as DaemonMode from '../src/daemon/DaemonMode.ts';
+import { dialError } from '../src/daemon/handshake.ts';
 import { makeDaemon } from '../src/daemon/instance.ts';
 import {
 	Launchctl,
@@ -419,4 +420,22 @@ describe('connect with a LaunchAgent installed', () => {
 			),
 		timeout,
 	);
+});
+
+describe('dialError', () => {
+	it.each([
+		['ENOENT', 'missing'],
+		['ECONNREFUSED', 'refused'],
+		['EAGAIN', 'busy'],
+		['ECONNRESET', 'reset'],
+	])('classifies %s as a daemon that is not reachable yet', (code, reason) => {
+		expect(dialError({ code })).toMatchObject({
+			_tag: 'DaemonUnreachable',
+			reason,
+		});
+	});
+
+	it('leaves any other errno a handshake error', () => {
+		expect(dialError({ code: 'EACCES' })._tag).toBe('HandshakeError');
+	});
 });

@@ -20,13 +20,21 @@ import { Hello, Mismatch, Ok } from './protocol.ts';
 export const HANDSHAKE_TIMEOUT = Duration.seconds(5);
 
 /**
- * Nothing is serving the socket: it is missing, refused the connection, or
- * closed it before answering `Hello` (a daemon on its way out refuses like
+ * Nothing is serving the socket yet: it is missing, refused or reset the
+ * connection, had a full backlog, or closed it before answering `Hello` (a daemon on its way out refuses like
  * this). Internal — `connect` turns it into "start one" or `DaemonNotRunning`.
  */
 export class DaemonUnreachable extends Schema.TaggedError<DaemonUnreachable>()(
 	'DaemonUnreachable',
-	{ reason: Schema.Literals(['missing', 'refused', 'closed-before-reply']) },
+	{
+		reason: Schema.Literals([
+			'missing',
+			'refused',
+			'busy',
+			'reset',
+			'closed-before-reply',
+		]),
+	},
 ) {}
 
 export type HandshakeReply = Ok | Mismatch;
@@ -123,12 +131,17 @@ const errorCode = (cause: unknown) =>
 		? cause.code
 		: undefined;
 
-const dialError = (cause: unknown) => {
+/** EAGAIN is a full unix-socket backlog on Linux; ECONNRESET a peer that dropped mid-connect. Both pass, so a retry can succeed. */
+export const dialError = (cause: unknown) => {
 	switch (errorCode(cause)) {
 		case 'ENOENT':
 			return new DaemonUnreachable({ reason: 'missing' });
 		case 'ECONNREFUSED':
 			return new DaemonUnreachable({ reason: 'refused' });
+		case 'EAGAIN':
+			return new DaemonUnreachable({ reason: 'busy' });
+		case 'ECONNRESET':
+			return new DaemonUnreachable({ reason: 'reset' });
 		default:
 			return new HandshakeError({ cause });
 	}
