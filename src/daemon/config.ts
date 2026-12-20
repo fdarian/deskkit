@@ -47,6 +47,18 @@ export interface DaemonConfig {
 	readonly paths: DaemonPaths;
 }
 
+/** A defect, like `DaemonMode.onDemand`'s: a bad option is a programmer error, not something to recover from. */
+const requirePositiveFinite = (name: string, input: Duration.Input) =>
+	Effect.gen(function* () {
+		const duration = Duration.fromInputUnsafe(input);
+		if (!Duration.isPositive(duration) || !Duration.isFinite(duration)) {
+			return yield* Effect.die(
+				new Error(`${name} must be a positive, finite duration`),
+			);
+		}
+		return duration;
+	});
+
 /** Pure: resolves paths without touching the filesystem. */
 export const resolveConfig = (
 	options: DaemonOptions,
@@ -56,6 +68,14 @@ export const resolveConfig = (
 	Path.Path
 > =>
 	Effect.gen(function* () {
+		const startTimeout = yield* requirePositiveFinite(
+			'startTimeout',
+			options.startTimeout ?? DEFAULT_START_TIMEOUT,
+		);
+		const shutdownGrace = yield* requirePositiveFinite(
+			'shutdownGrace',
+			options.shutdownGrace ?? DEFAULT_SHUTDOWN_GRACE,
+		);
 		const label = options.label ?? defaultLabel(options.name);
 		const paths = yield* resolvePaths({
 			name: options.name,
@@ -69,12 +89,8 @@ export const resolveConfig = (
 			env: options.env,
 			label,
 			processType: Option.fromNullishOr(options.processType),
-			startTimeout: Duration.fromInputUnsafe(
-				options.startTimeout ?? DEFAULT_START_TIMEOUT,
-			),
-			shutdownGrace: Duration.fromInputUnsafe(
-				options.shutdownGrace ?? DEFAULT_SHUTDOWN_GRACE,
-			),
+			startTimeout,
+			shutdownGrace,
 			paths,
 		} satisfies DaemonConfig;
 	});

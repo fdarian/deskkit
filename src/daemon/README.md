@@ -71,6 +71,8 @@ rooted in the calling process's `HOME`, and that same `HOME` is handed to the da
 | `shutdownGrace` | How long a shutting-down daemon lets `keepAwake` work finish before interrupting it. Default 30 seconds. |
 | `paths` | `{ runtimeDir?, logFile?, launchAgentsDir? }` — see [Paths](#paths). |
 
+`startTimeout` and `shutdownGrace` must be positive and finite, like `onDemand`'s `idleTimeout`; anything else is a defect (a thrown programmer error), not a typed failure.
+
 `Daemon.make` fails with `SocketPathTooLong` when `<runtimeDir>/daemon.sock` is over 103 bytes, the
 limit of a Unix socket path on macOS. Point `paths.runtimeDir` somewhere shorter.
 
