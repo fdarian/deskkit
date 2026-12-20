@@ -165,7 +165,7 @@ yield* daemon.setMode(DaemonMode.onDemand('30 minutes'));
 ```
 
 `status` reports and never repairs. `installed` is whether the plist file exists, `loaded` whether
-launchd has the job, and `running` whether anything answers on the socket (a daemon of a different
+launchd has the job (always `false` off macOS, where there is no launchd), and `running` whether anything answers on the socket (a daemon of a different
 build still answers, with its own pid, build and mode). Probing never keeps an on-demand daemon
 awake.
 

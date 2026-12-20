@@ -34,7 +34,7 @@ export interface RunningDaemon {
 }
 
 export interface DaemonStatus {
-	/** The plist file exists. Always false off macOS. */
+	/** The plist file exists. */
 	readonly installed: boolean;
 	/** launchd has the job loaded, running or not. Always false off macOS. */
 	readonly loaded: boolean;
