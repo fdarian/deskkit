@@ -179,6 +179,8 @@ interface Lifecycle {
 	readonly open: number;
 	/** Set once shutdown is decided; from then on nothing is admitted. */
 	readonly closing: boolean;
+	/** Whether any app connection has ever been admitted. */
+	readonly everServed: boolean;
 }
 
 type Admission = 'refused' | 'counted' | 'uncounted';
@@ -204,7 +206,7 @@ const admit = (
 		(state): readonly [Admission, Lifecycle] =>
 			state.closing
 				? ['refused', state]
-				: ['counted', { ...state, open: state.open + 1 }],
+				: ['counted', { ...state, open: state.open + 1, everServed: true }],
 	);
 };
 
@@ -239,6 +241,7 @@ const runDaemon = <R>(
 		const lifecycle = yield* SubscriptionRef.make<Lifecycle>({
 			open: 0,
 			closing: false,
+			everServed: false,
 		});
 		const modeRef = yield* SubscriptionRef.make(mode);
 		const stopRequested = yield* Deferred.make<void>();
@@ -341,6 +344,16 @@ const runDaemon = <R>(
 			),
 		);
 
+		// A daemon exists because a client is on its way to dial it, and that
+		// client polls for up to `startTimeout`. Until the first connection, an
+		// idle timeout shorter than that would let the daemon exit just before
+		// the client arrives, and each respawn would lose the same race.
+		const idleDeadline = (
+			idleTimeout: Duration.Duration,
+			everServed: boolean,
+		) =>
+			everServed ? idleTimeout : Duration.max(idleTimeout, config.startTimeout);
+
 		// `switchMap` drops the pending sleep whenever any input changes, so the
 		// timer only ever measures an unbroken idle stretch under the latest mode.
 		yield* Effect.forkScoped(
@@ -354,7 +367,11 @@ const runDaemon = <R>(
 					life.open === 0 &&
 					!life.closing &&
 					holds === 0
-						? Stream.fromEffect(Effect.sleep(currentMode.idleTimeout))
+						? Stream.fromEffect(
+								Effect.sleep(
+									idleDeadline(currentMode.idleTimeout, life.everServed),
+								),
+							)
 						: Stream.empty,
 				),
 				Stream.runForEach(() =>

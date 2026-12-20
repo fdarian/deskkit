@@ -200,7 +200,7 @@ describe('serve idle exit', () => {
 		run(
 			Effect.gen(function* () {
 				const fs = yield* FileSystem.FileSystem;
-				const daemon = yield* makeDaemon();
+				const daemon = yield* makeDaemon({ startTimeout: '100 millis' });
 				const fiber = yield* startServe(
 					daemon,
 					DaemonMode.onDemand('300 millis'),
@@ -213,6 +213,44 @@ describe('serve idle exit', () => {
 				expect(yield* Ref.get(daemon.state.serving)).toBe(false);
 			}),
 		),
+	);
+
+	it.live(
+		'gives a daemon nobody has dialed yet a full startTimeout, not just the idle timeout',
+		() =>
+			run(
+				Effect.gen(function* () {
+					const daemon = yield* makeDaemon({ startTimeout: '1500 millis' });
+					const fiber = yield* startServe(
+						daemon,
+						DaemonMode.onDemand('100 millis'),
+					);
+					yield* awaitServing(daemon);
+					expect(Option.isNone(yield* finishesWithin(fiber, '1 second'))).toBe(
+						true,
+					);
+					const finished = yield* timed(Fiber.await(fiber));
+					expect(Exit.isSuccess(finished.value)).toBe(true);
+				}),
+			),
+	);
+
+	it.live(
+		'goes back to the idle timeout once a connection has come and gone',
+		() =>
+			run(
+				Effect.gen(function* () {
+					const daemon = yield* makeDaemon({ startTimeout: '5 seconds' });
+					const fiber = yield* startServe(
+						daemon,
+						DaemonMode.onDemand('200 millis'),
+					);
+					yield* awaitServing(daemon);
+					yield* Effect.scoped(dialDaemon(daemon));
+					const exit = yield* finishesWithin(fiber, '2 seconds');
+					expect(Option.isSome(exit) && Exit.isSuccess(exit.value)).toBe(true);
+				}),
+			),
 	);
 
 	it.live(
@@ -245,7 +283,7 @@ describe('serve idle exit', () => {
 	it.live('does not count a Mismatch connection as open', () =>
 		run(
 			Effect.gen(function* () {
-				const daemon = yield* makeDaemon();
+				const daemon = yield* makeDaemon({ startTimeout: '100 millis' });
 				const fiber = yield* startServe(
 					daemon,
 					DaemonMode.onDemand('200 millis'),
@@ -266,7 +304,7 @@ describe('serve idle exit', () => {
 	it.live('does not count an Ok control connection as open', () =>
 		run(
 			Effect.gen(function* () {
-				const daemon = yield* makeDaemon();
+				const daemon = yield* makeDaemon({ startTimeout: '100 millis' });
 				const fiber = yield* startServe(
 					daemon,
 					DaemonMode.onDemand('200 millis'),
@@ -290,7 +328,7 @@ describe('serve idle exit', () => {
 		() =>
 			run(
 				Effect.gen(function* () {
-					const daemon = yield* makeDaemon();
+					const daemon = yield* makeDaemon({ startTimeout: '100 millis' });
 					const fiber = yield* startServe(
 						daemon,
 						DaemonMode.onDemand('400 millis'),
@@ -311,7 +349,7 @@ describe('serve idle exit', () => {
 	it.live('keepAwake holds the daemon past the timeout', () =>
 		run(
 			Effect.gen(function* () {
-				const daemon = yield* makeDaemon();
+				const daemon = yield* makeDaemon({ startTimeout: '100 millis' });
 				const fiber = yield* startServe(
 					daemon,
 					DaemonMode.onDemand('150 millis'),
