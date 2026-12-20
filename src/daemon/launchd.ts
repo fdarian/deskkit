@@ -233,39 +233,12 @@ export const installed = (plistPath: string) =>
 		);
 	});
 
-export interface LaunchdState {
-	readonly installed: boolean;
-	readonly loaded: boolean;
-}
-
 export const inspect = (label: string, plistPath: string) =>
 	Effect.gen(function* () {
 		return {
 			installed: yield* installed(plistPath),
 			loaded: yield* loaded(label),
-		} satisfies LaunchdState;
-	});
-
-export type Repair = 'none' | 'bootstrapped' | 'booted-out';
-
-/**
- * The plist file and the loaded job are two records of one fact, and either
- * can survive without the other (a deleted plist, a reboot that dropped the
- * job). The file is the source of truth: installed-but-not-loaded gets
- * bootstrapped, loaded-but-not-installed gets booted out.
- */
-export const repair = (label: string, plistPath: string) =>
-	Effect.gen(function* () {
-		const state = yield* inspect(label, plistPath);
-		if (state.installed && !state.loaded) {
-			yield* bootstrap(plistPath);
-			return 'bootstrapped' as const satisfies Repair;
-		}
-		if (state.loaded && !state.installed) {
-			yield* bootoutAndAwait(label);
-			return 'booted-out' as const satisfies Repair;
-		}
-		return 'none' as const satisfies Repair;
+		};
 	});
 
 export const uninstall = (label: string, plistPath: string) =>
@@ -413,11 +386,4 @@ export const plistMatches = (job: LaunchdJob) =>
 			),
 		);
 		return existing === renderPlist(job);
-	});
-
-/** Writes the plist, then runs the (re)load sequence — the plist must be on disk before `bootstrap` reads it. */
-export const install = (job: LaunchdJob) =>
-	Effect.gen(function* () {
-		yield* writePlist(job);
-		yield* reload(job.label, job.plistPath);
 	});

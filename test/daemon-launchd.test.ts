@@ -6,7 +6,6 @@ import { Effect, FileSystem, Layer, Option, type Path, Schema } from 'effect';
 import * as DaemonMode from '../src/daemon/DaemonMode.ts';
 import {
 	inspect,
-	install,
 	jobPid,
 	kickstart,
 	kickstartLoading,
@@ -16,7 +15,6 @@ import {
 	plistMatches,
 	reload,
 	renderPlist,
-	repair,
 	uninstall,
 	writePlist,
 } from '../src/daemon/launchd.ts';
@@ -26,6 +24,10 @@ const uid = process.getuid?.() as number;
 const label = 'dev.deskkit-test.daemon';
 const domain = `gui/${uid}`;
 const target = `${domain}/${label}`;
+
+/** Writes the plist, then loads it — what `setMode`'s AlwaysOn path does. */
+const installJob = (job: LaunchdJob) =>
+	Effect.andThen(writePlist(job), reload(job.label, job.plistPath));
 
 const makeJob = Effect.gen(function* () {
 	const fs = yield* FileSystem.FileSystem;
@@ -250,16 +252,6 @@ describe('reload sequence', () => {
 		),
 	);
 
-	it.effect('install writes the plist before it bootstraps', () =>
-		withFake({}, (fake, job) =>
-			Effect.gen(function* () {
-				yield* install(job);
-				expect(fake.loaded.has(label)).toBe(true);
-				expect(readFileSync(job.plistPath, 'utf8')).toBe(renderPlist(job));
-			}),
-		),
-	);
-
 	it.effect(
 		'surfaces a bootstrap failure as a LaunchctlError carrying the exit code',
 		() =>
@@ -358,43 +350,12 @@ describe('installed vs loaded', () => {
 					installed: false,
 					loaded: false,
 				});
-				yield* install(job);
+				yield* installJob(job);
 				expect(yield* inspect(label, job.plistPath)).toEqual({
 					installed: true,
 					loaded: true,
 				});
 				expect(yield* loaded(label)).toBe(true);
-			}),
-		),
-	);
-
-	it.effect('repairs installed-not-loaded by bootstrapping', () =>
-		withFake({}, (fake, job) =>
-			Effect.gen(function* () {
-				yield* writePlist(job);
-				expect(yield* repair(label, job.plistPath)).toBe('bootstrapped');
-				expect(fake.loaded.has(label)).toBe(true);
-			}),
-		),
-	);
-
-	it.effect('repairs loaded-no-file by booting out', () =>
-		withFake({ loaded: [label] }, (fake, job) =>
-			Effect.gen(function* () {
-				expect(yield* repair(label, job.plistPath)).toBe('booted-out');
-				expect(fake.loaded.has(label)).toBe(false);
-			}),
-		),
-	);
-
-	it.effect('leaves consistent states alone', () =>
-		withFake({}, (fake, job) =>
-			Effect.gen(function* () {
-				expect(yield* repair(label, job.plistPath)).toBe('none');
-				yield* install(job);
-				fake.calls.length = 0;
-				expect(yield* repair(label, job.plistPath)).toBe('none');
-				expect(fake.calls.every((call) => call.startsWith('print'))).toBe(true);
 			}),
 		),
 	);
@@ -404,7 +365,7 @@ describe('uninstall', () => {
 	it.effect('boots out, waits for the job to go, then deletes the plist', () =>
 		withFake({}, (fake, job) =>
 			Effect.gen(function* () {
-				yield* install(job);
+				yield* installJob(job);
 				fake.calls.length = 0;
 				yield* uninstall(label, job.plistPath);
 				expect(fake.calls).toEqual([`bootout ${target}`, `print ${target}`]);
