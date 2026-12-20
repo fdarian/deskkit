@@ -1,12 +1,12 @@
 # deskkit
 
-Shared utilities for Tauri+Bun-sidecar desktop apps.
+Shared utilities for building software that runs on a personal computer: Tauri apps, Bun sidecars, and CLIs.
 
 A `bun build --compile` sidecar ships as one binary with no `drizzle/` folder on disk, so drizzle's
 folder-based `migrate()` can't run at startup. deskkit's `sqlite` module solves that once — an Effect
 `Layer` for the SQLite connection, and migrations applied from a bundle embedded in the binary instead
-of read off disk. It's a generic name on purpose: this is the first module, and more will land under
-their own subpaths as more gets shared across apps.
+of read off disk. It's a generic name on purpose: more modules land under their own subpaths as more
+gets shared across apps.
 
 Ships as raw TypeScript with no build step — `exports` point straight at `./src/**/*.ts`. Every
 consumer is Bun, and this is a git dependency, not an npm package:
@@ -17,6 +17,15 @@ consumer is Bun, and this is a git dependency, not an npm package:
   "deskkit": "github:fdarian/deskkit"
 }
 ```
+
+## Modules
+
+- [`deskkit/sqlite`](#the-loop) — an Effect `Layer` for a SQLite connection, and Drizzle migrations
+  embedded in a compiled binary (the rest of this README).
+- [`deskkit/sidecar`](src/sidecar/README.md) — boot-time coordination between a desktop app and its
+  Bun sidecar: single-instance claim and `{ port, token }` handshake.
+- [`deskkit/daemon`](src/daemon/README.md) — a per-user background daemon clients reach over a Unix
+  socket: started on demand and idle-exited, or installed as a macOS LaunchAgent.
 
 ## The loop
 
