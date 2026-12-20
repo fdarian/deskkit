@@ -1,4 +1,4 @@
-import { BunRuntime } from '@effect/platform-bun';
+import * as BunRuntime from '@effect/platform-bun/BunRuntime';
 import { Console, Effect } from 'effect';
 import { tryLock } from '../../../src/daemon/lock.ts';
 

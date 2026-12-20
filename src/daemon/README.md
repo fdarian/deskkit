@@ -83,7 +83,7 @@ daemon: it asks that one to shut down and takes over. `serve` installs no signal
 SIGTERM.
 
 ```ts
-import { BunRuntime } from '@effect/platform-bun';
+import * as BunRuntime from '@effect/platform-bun/BunRuntime';
 import { RPCHandler } from '@orpc/server/message-port';
 import { Effect } from 'effect';
 
